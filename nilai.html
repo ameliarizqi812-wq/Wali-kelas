@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nilai — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Nilai'; window.PAGE_ROLES = ['teacher', 'student', 'parent'];</script>
+  <div id="content"></div>
+
+  <!-- Modal komponen nilai -->
+  <div class="modal-overlay" id="modalKomp">
+    <div class="modal">
+      <div class="modal-head"><h3 id="kompTitle">Tambah Komponen Penilaian</h3><button class="btn-icon" onclick="closeModal('modalKomp')">✕</button></div>
+      <div class="modal-body">
+        <form id="formKomp" onsubmit="return false">
+          <input type="hidden" id="k_id">
+          <div class="form-row">
+            <div class="form-group"><label>Mata Pelajaran <span class="req">*</span></label>
+              <input type="text" id="k_subject" class="form-control" placeholder="cth: Bahasa Indonesia"></div>
+            <div class="form-group"><label>Semester</label>
+              <select id="k_semester" class="form-control"><option value="Ganjil">Ganjil</option><option value="Genap">Genap</option></select></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Nama Komponen <span class="req">*</span></label>
+              <select id="k_cat" class="form-control">
+                <option value="Tugas">Tugas</option><option value="Ulangan Harian">Ulangan Harian</option>
+                <option value="Praktik">Praktik</option><option value="Proyek">Proyek</option>
+                <option value="PTS">PTS</option><option value="PAS/SAS">PAS/SAS</option>
+                <option value="Remedial">Remedial</option><option value="Pengayaan">Pengayaan</option>
+                <option value="Nilai Akhir">Nilai Akhir</option>
+                <option value="Lainnya">Lainnya</option>
+              </select>
+              <input type="text" id="k_name" class="form-control" style="margin-top:8px" placeholder="cth: Tugas 1 / UH Ke-2 (boleh beda)"></div>
+            <div class="form-group"><label>Bobot (%) <span class="req">*</span></label>
+              <input type="number" id="k_weight" class="form-control" min="1" max="100" value="10" placeholder="cth: 10"></div>
+          </div>
+          <p class="form-help">💡 Wali kelas hanya mengelola nilai mata pelajaran yang menjadi kewenangannya atau hasil koordinasi dengan guru mata pelajaran. Komponen dengan kategori <b>Nilai Akhir</b> biasanya diimpor dari rekap guru mapel.</p>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalKomp')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveKomp">💾 Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal input nilai massal -->
+  <div class="modal-overlay" id="modalInput">
+    <div class="modal modal-lg">
+      <div class="modal-head"><h3 id="inputTitle">Input Nilai</h3><button class="btn-icon" onclick="closeModal('modalInput')">✕</button></div>
+      <div class="modal-body">
+        <div id="inputInfo" style="margin-bottom:12px"></div>
+        <div class="filter-bar">
+          <div class="f-item" style="flex:0 0 auto"><label>Aksi Cepat</label>
+            <button class="btn btn-soft btn-sm" onclick="fillAll(0)">Isi semua 0</button>
+            <button class="btn btn-soft btn-sm" onclick="fillAll('', true)">Kosongkan</button>
+          </div>
+        </div>
+        <div id="inputRows" style="max-height:55vh;overflow-y:auto"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalInput')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveNilai">💾 Simpan Nilai</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher', 'student', 'parent'], () => {
+      const role = window.WK.profile.role;
+      if (role === 'teacher') initTeacher();
+      else initViewer();
+    });
+
+    let STUDENTS = [], KOMPONEN = [];
+
+    /* ================= WALI KELAS ================= */
+    async function initTeacher() {
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>📝 Nilai</h2>
+        <p>Kelola komponen penilaian, input nilai siswa, dan atur publikasi. Siswa & orang tua hanya melihat nilai yang sudah dipublikasikan.</p></div>
+
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="t1" onclick="switchTab('t1')">🧩 Komponen Penilaian</button>
+          <button class="tab-btn" data-tab="t2" onclick="switchTab('t2')">📊 Rekap Nilai</button>
+        </div>
+
+        <div class="tab-pane active" id="t1">
+          <div class="card">
+            <div class="card-head">
+              <div><div class="card-title"><span class="ico">🧩</span> Daftar Komponen</div>
+              <div class="card-sub">Total bobot ideal 100% per mata pelajaran per semester</div></div>
+              <button class="btn btn-primary" onclick="openKomp()">➕ Tambah Komponen</button>
+            </div>
+            <div class="filter-bar">
+              <div class="f-item"><label>Semester</label>
+                <select id="kFilterSem" class="form-control" onchange="renderKomp()">
+                  <option value="">Semua</option><option>Ganjil</option><option>Genap</option></select></div>
+              <div class="f-item"><label>Mapel</label>
+                <input type="text" id="kFilterSub" class="form-control" placeholder="cth: Matematika" oninput="renderKomp()"></div>
+            </div>
+            <div id="kompList">${skeletonRows(3)}</div>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="t2">
+          <div class="card">
+            <div class="filter-bar">
+              <div class="f-item"><label>Semester</label>
+                <select id="rSem" class="form-control" onchange="renderRekap()"><option>Ganjil</option><option>Genap</option></select></div>
+              <div class="f-item"><label>Mapel</label><select id="rSub" class="form-control" onchange="renderRekap()"></select></div>
+              <div class="f-item" style="flex:0 0 auto"><label>&nbsp;</label>
+                <button class="btn btn-outline" onclick="exportNilai()">📤 Export CSV</button>
+                <button class="btn btn-outline" onclick="printPage()">🖨️ Cetak</button></div>
+            </div>
+            <div id="rekapNilai"></div>
+          </div>
+        </div>`;
+
+      const { data: st } = await sb().from('students').select('id, full_name, nis')
+        .eq('class_id', window.WK.classId).eq('status', 'aktif').order('full_name');
+      STUDENTS = st || [];
+      loadKomponen();
+    }
+
+    async function loadKomponen() {
+      const { data, error } = await sb().from('grade_components')
+        .select('*').eq('class_id', window.WK.classId).order('subject_name').order('created_at');
+      if (error) { toastError(sbError(error)); return; }
+      KOMPONEN = data || [];
+      const subs = [...new Set(KOMPONEN.map(k => k.subject_name))];
+      document.getElementById('rSub').innerHTML = subs.map(s => `<option>${esc(s)}</option>`).join('') || '<option value="">(belum ada mapel)</option>';
+      renderKomp();
+      renderRekap();
+    }
+
+    function filteredKomp() {
+      const sem = document.getElementById('kFilterSem').value;
+      const sub = (document.getElementById('kFilterSub').value || '').toLowerCase();
+      return KOMPONEN.filter(k => (!sem || k.semester === sem) && (!sub || (k.subject_name || '').toLowerCase().includes(sub)));
+    }
+
+    function renderKomp() {
+      const list = document.getElementById('kompList');
+      const items = filteredKomp();
+      if (!items.length) {
+        list.innerHTML = emptyHTML('🧩', 'Belum Ada Komponen', 'Buat komponen penilaian pertama Anda — misalnya "Tugas 1" untuk mata pelajaran yang Anda ampu.',
+          `<button class="btn btn-primary" onclick="openKomp()">➕ Tambah Komponen</button>`);
+        return;
+      }
+      const bySub = {};
+      items.forEach(k => { (bySub[k.subject_name] = bySub[k.subject_name] || []).push(k); });
+      list.innerHTML = Object.keys(bySub).map(sub => {
+        const koms = bySub[sub];
+        const totW = koms.reduce((s, k) => s + (k.weight || 0), 0);
+        return `<div style="margin-bottom:18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+            <b style="font-size:15px">📚 ${esc(sub)}</b>
+            <span class="badge ${totW === 100 ? 'badge-green' : 'badge-orange'}">Total bobot: ${totW}% ${totW === 100 ? '✓' : '(ideal 100%)'}</span>
+          </div>
+          <div class="table-wrap"><table class="table" style="min-width:680px">
+            <thead><tr><th>Komponen</th><th>Semester</th><th>Bobot</th><th>Status</th><th style="text-align:right">Aksi</th></tr></thead>
+            <tbody>${koms.map(k => `<tr>
+              <td><b>${esc(k.name)}</b><br><small style="color:var(--muted-mauve)">${esc(k.grade_category || '')}</small></td>
+              <td>${esc(k.semester || '-')}</td>
+              <td>${k.weight}%</td>
+              <td><span class="badge ${k.is_published ? 'badge-green' : 'badge-gray'}">${k.is_published ? 'Dipublikasikan' : 'Draft'}</span></td>
+              <td style="text-align:right;white-space:nowrap">
+                <button class="btn-icon" title="Input nilai" onclick="openInput('${k.id}')">✏️</button>
+                <button class="btn-icon" title="${k.is_published ? 'Tarik publikasi' : 'Publikasikan'}" onclick="togglePub('${k.id}', ${!k.is_published})">${k.is_published ? '🙈' : '🚀'}</button>
+                <button class="btn-icon" title="Edit komponen" onclick="openKomp('${k.id}')">⚙️</button>
+                <button class="btn-icon danger" title="Hapus" onclick="hapusKomp('${k.id}')">🗑️</button>
+              </td></tr>`).join('')}</tbody>
+          </table></div></div>`;
+      }).join('');
+    }
+
+    function openKomp(id) {
+      const k = id ? KOMPONEN.find(x => x.id === id) : null;
+      document.getElementById('kompTitle').textContent = k ? 'Edit Komponen' : 'Tambah Komponen Penilaian';
+      document.getElementById('k_id').value = k ? k.id : '';
+      document.getElementById('k_subject').value = k ? k.subject_name || '' : '';
+      document.getElementById('k_semester').value = k ? k.semester || 'Ganjil' : 'Ganjil';
+      document.getElementById('k_cat').value = k ? k.grade_category || 'Tugas' : 'Tugas';
+      document.getElementById('k_name').value = k ? k.name : '';
+      document.getElementById('k_weight').value = k ? k.weight : 10;
+      openModal('modalKomp');
+    }
+
+    document.getElementById('btnSaveKomp').addEventListener('click', async () => {
+      const payload = {
+        class_id: window.WK.classId,
+        subject_name: document.getElementById('k_subject').value.trim(),
+        semester: document.getElementById('k_semester').value,
+        grade_category: document.getElementById('k_cat').value,
+        name: (document.getElementById('k_name').value.trim() || document.getElementById('k_cat').value),
+        weight: parseInt(document.getElementById('k_weight').value) || 0
+      };
+      if (!payload.subject_name || !payload.name) { toastError('Mata pelajaran dan nama komponen wajib diisi.'); return; }
+      if (payload.weight < 1 || payload.weight > 100) { toastError('Bobot harus 1–100.'); return; }
+      const id = document.getElementById('k_id').value;
+      try {
+        if (id) {
+          const { error } = await sb().from('grade_components').update(payload).eq('id', id);
+          if (error) throw error;
+          toast('Komponen diperbarui.');
+        } else {
+          const { error } = await sb().from('grade_components').insert(payload);
+          if (error) throw error;
+          toast('Komponen ditambahkan.');
+        }
+        closeModal('modalKomp');
+        loadKomponen();
+      } catch (e) { toastError(sbError(e)); }
+    });
+
+    async function togglePub(id, pub) {
+      const { error } = await sb().from('grade_components').update({ is_published: pub }).eq('id', id);
+      if (error) { toastError(sbError(error)); return; }
+      toast(pub ? 'Nilai dipublikasikan — siswa & orang tua kini bisa melihatnya.' : 'Publikasi ditarik.');
+      const k = KOMPONEN.find(x => x.id === id);
+      if (k) {
+        if (pub) {
+          // notifikasi ke semua user siswa kelas ini
+          try {
+            const { data: users } = await sb().from('students').select('user_id, parent_student_relationships(parent_profile_id)').eq('class_id', window.WK.classId).not('user_id', 'is', null);
+            const ids = new Set();
+            (users || []).forEach(u => {
+              if (u.user_id) ids.add(u.user_id);
+              (u.parent_student_relationships || []).forEach(r => r.parent_profile_id && ids.add(r.parent_profile_id));
+            });
+            await notify([...ids], 'Nilai Baru Dipublikasikan', `Nilai ${k.name} (${k.subject_name}) sudah bisa dilihat.`, 'grade');
+          } catch (e) {}
+        }
+      }
+      loadKomponen();
+    }
+
+    function hapusKomp(id) {
+      const k = KOMPONEN.find(x => x.id === id);
+      confirmDelete(`komponen "${k ? k.name : ''}" beserta seluruh nilai di dalamnya`, async () => {
+        const { error } = await sb().from('grade_components').delete().eq('id', id);
+        if (error) throw error;
+        toast('Komponen dihapus.');
+        loadKomponen();
+      });
+    }
+
+    /* ---------- Input nilai massal ---------- */
+    let INPUT_KOMP = null;
+    async function openInput(kompId) {
+      INPUT_KOMP = KOMPONEN.find(k => k.id === kompId);
+      if (!INPUT_KOMP) return;
+      document.getElementById('inputTitle').textContent = `Input Nilai — ${INPUT_KOMP.name}`;
+      document.getElementById('inputInfo').innerHTML =
+        `<span class="badge badge-pink">${esc(INPUT_KOMP.subject_name)}</span> <span class="badge badge-gray">${esc(INPUT_KOMP.semester || '')}</span> <span class="badge badge-gray">Bobot ${INPUT_KOMP.weight}%</span> <span class="badge ${INPUT_KOMP.is_published ? 'badge-green' : 'badge-gray'}">${INPUT_KOMP.is_published ? 'Sudah publik' : 'Draft'}</span>`;
+
+      const { data: existing } = await sb().from('grades').select('student_id, score').eq('component_id', kompId);
+      const exMap = {};
+      (existing || []).forEach(g => exMap[g.student_id] = g.score);
+
+      document.getElementById('inputRows').innerHTML = STUDENTS.length ? `
+        <div class="table-wrap"><table class="table" style="min-width:420px">
+          <thead><tr><th>Siswa</th><th style="width:130px">Nilai (0–100)</th></tr></thead>
+          <tbody>${STUDENTS.map(s => `<tr>
+            <td><b>${esc(s.full_name)}</b><br><small style="color:var(--muted-mauve)">${esc(s.nis || '')}</small></td>
+            <td><input type="number" class="form-control g-input" data-sid="${s.id}" min="0" max="100" step="0.5"
+              value="${exMap[s.id] !== undefined ? exMap[s.id] : ''}" style="padding:7px 11px"></td>
+          </tr>`).join('')}</tbody></table></div>`
+        : emptyHTML('🎓', 'Belum Ada Siswa', 'Tambahkan siswa dulu di modul Data Siswa.');
+      openModal('modalInput');
+    }
+    function fillAll(v, clear) {
+      document.querySelectorAll('.g-input').forEach(i => i.value = clear ? '' : v);
+    }
+
+    document.getElementById('btnSaveNilai').addEventListener('click', async () => {
+      if (!INPUT_KOMP) return;
+      const client = sb();
+      const { data: existing } = await client.from('grades').select('id, student_id').eq('component_id', INPUT_KOMP.id);
+      const exMap = {};
+      (existing || []).forEach(g => exMap[g.student_id] = g.id);
+
+      let n = 0;
+      for (const inp of document.querySelectorAll('.g-input')) {
+        const sid = inp.dataset.sid;
+        const raw = inp.value;
+        if (raw === '') continue;
+        const score = parseFloat(raw);
+        if (isNaN(score) || score < 0 || score > 100) { toastError(`Nilai "${raw}" tidak valid (harus 0–100).`); return; }
+        try {
+          if (exMap[sid]) {
+            const { error } = await client.from('grades').update({ score }).eq('id', exMap[sid]);
+            if (error) throw error;
+          } else {
+            const { error } = await client.from('grades').insert({ component_id: INPUT_KOMP.id, student_id: sid, score });
+            if (error) throw error;
+            if (INPUT_KOMP.is_published) {
+              // notifikasi siswa+ortu terkait
+              try {
+                const { data: u } = await client.from('students').select('user_id, parent_student_relationships(parent_profile_id)').eq('id', sid).single();
+                const ids = [];
+                if (u && u.user_id) ids.push(u.user_id);
+                (u ? u.parent_student_relationships || [] : []).forEach(r => r.parent_profile_id && ids.push(r.parent_profile_id));
+                await notify(ids, 'Nilai Diperbarui', `Nilai ${INPUT_KOMP.name} (${INPUT_KOMP.subject_name}) telah diperbarui.`, 'grade');
+              } catch (e) {}
+            }
+          }
+          n++;
+        } catch (e) { toastError(sbError(e)); return; }
+      }
+      toast(`${n} nilai disimpan.`);
+      closeModal('modalInput');
+    });
+
+    /* ---------- Rekap nilai ---------- */
+    async function renderRekap() {
+      const el = document.getElementById('rekapNilai');
+      if (!el) return;
+      const sem = document.getElementById('rSem').value;
+      const sub = document.getElementById('rSub').value;
+      if (!sub) { el.innerHTML = emptyHTML('📊', 'Belum Ada Komponen', 'Buat komponen penilaian di tab pertama.'); return; }
+      el.innerHTML = loadingHTML();
+      const client = sb();
+
+      const { data: grades } = await client.from('grades')
+        .select('score, student_id, grade_components!inner(id, name, weight, semester, subject_name)')
+        .eq('grade_components.class_id', window.WK.classId)
+        .eq('grade_components.semester', sem)
+        .eq('grade_components.subject_name', sub);
+
+      const { data: koms } = await client.from('grade_components')
+        .select('id, name, weight, is_published').eq('class_id', window.WK.classId).eq('semester', sem).eq('subject_name', sub);
+      KOMP_CACHE = koms || [];
+
+      if (!KOMP_CACHE.length) { el.innerHTML = emptyHTML('📊', 'Tidak Ada Komponen', `Tidak ada komponen penilaian ${esc(sub)} semester ${sem}.`); return; }
+
+      const perStudent = {};
+      STUDENTS.forEach(s => perStudent[s.id] = {});
+      (grades || []).forEach(g => { if (perStudent[g.student_id] && g.grade_components) perStudent[g.student_id][g.grade_components.id] = g.score; });
+
+      const anyPub = KOMP_CACHE.some(k => k.is_published);
+      el.innerHTML = `
+        ${anyPub ? '' : '<div class="badge badge-orange" style="margin-bottom:12px">⚠️ Belum ada komponen yang dipublikasikan — siswa/orang tua belum bisa melihat nilai ini.</div>'}
+        <div class="table-wrap"><table class="table" style="min-width:800px">
+          <thead><tr><th>Siswa</th>
+            ${KOMP_CACHE.map(k => `<th title="Bobot ${k.weight}%">${esc(k.name)}${k.is_published ? '' : ' 🔒'}</th>`).join('')}
+            <th>Rata-rata</th><th>Nilai Berbobot</th></tr></thead>
+          <tbody>
+          ${STUDENTS.map(s => {
+            const gs = perStudent[s.id];
+            let sum = 0, cnt = 0, wSum = 0, wTot = 0;
+            KOMP_CACHE.forEach(k => {
+              const v = gs[k.id];
+              if (v !== undefined && v !== null) { sum += v; cnt++; if (k.weight) { wSum += v * k.weight; wTot += k.weight; } }
+            });
+            const avg = cnt ? (sum / cnt).toFixed(1) : '-';
+            const weighted = wTot ? (wSum / wTot).toFixed(1) : '-';
+            return `<tr>
+              <td><b>${esc(s.full_name)}</b><br><small style="color:var(--muted-mauve)">${esc(s.nis || '')}</small></td>
+              ${KOMP_CACHE.map(k => `<td>${gs[k.id] !== undefined ? gs[k.id] : '<span style="color:#D8C6CE">–</span>'}</td>`).join('')}
+              <td><b>${avg}</b></td><td><b style="color:var(--deep-rose)">${weighted}</b></td></tr>`;
+          }).join('')}
+          </tbody></table></div>
+        <p style="font-size:12.5px;color:var(--muted-mauve);margin-top:10px">🔒 = komponen belum dipublikasikan (hanya wali kelas yang melihat). Nilai Berbobot = rata-rata ditimbang bobot komponen.</p>`;
+      window._rekapNilaiCache = { perStudent, koms: KOMP_CACHE, sem, sub };
+    }
+    let KOMP_CACHE = [];
+
+    function exportNilai() {
+      const d = window._rekapNilaiCache;
+      if (!d) { toastInfo('Tampilkan rekap dulu.'); return; }
+      const rows = [['NIS', 'Nama', ...d.koms.map(k => k.name), 'Rata-rata', 'Berbobot']];
+      STUDENTS.forEach(s => {
+        const gs = d.perStudent[s.id];
+        let sum = 0, cnt = 0, wSum = 0, wTot = 0;
+        const vals = d.koms.map(k => {
+          const v = gs[k.id];
+          if (v !== undefined) { sum += v; cnt++; if (k.weight) { wSum += v * k.weight; wTot += k.weight; } }
+          return v !== undefined ? v : '';
+        });
+        rows.push([s.nis, s.full_name, ...vals, cnt ? (sum / cnt).toFixed(1) : '', wTot ? (wSum / wTot).toFixed(1) : '']);
+      });
+      exportCSV(`rekap-nilai-${d.sub}-${d.sem}.csv`, rows);
+    }
+
+    /* ================= SISWA / ORANG TUA ================= */
+    async function initViewer() {
+      const role = window.WK.profile.role;
+      let targetId, label;
+      if (role === 'student') {
+        targetId = window.WK.studentId;
+        document.getElementById('content').innerHTML = `<div class="page-head"><h2>📝 Nilai Saya</h2><p>Hanya nilai yang sudah dipublikasikan wali kelas yang ditampilkan.</p></div><div id="viewerBody"></div>`;
+      } else {
+        const kids = window.WK.children;
+        if (!kids.length) { document.getElementById('content').innerHTML = `<div class="card">${emptyHTML('🔗', 'Belum Ada Anak', 'Akun Anda belum terhubung dengan siswa.')}</div>`; return; }
+        try { targetId = sessionStorage.getItem('wk_child'); } catch (e) {}
+        if (!kids.find(c => String(c.id) === String(targetId))) targetId = kids[0].id;
+        const kid = kids.find(c => c.id === targetId);
+        label = kid.name;
+        document.getElementById('content').innerHTML = `
+          <div class="page-head"><h2>📝 Nilai Anak</h2><p>Nilai yang sudah dipublikasikan oleh wali kelas.</p></div>
+          ${kids.length > 1 ? `<div class="card" style="margin-bottom:16px"><select class="form-control" style="max-width:320px" onchange="vLoad(this.value)">
+            ${kids.map(c => `<option value="${c.id}" ${c.id === targetId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}
+          <div id="viewerBody"></div>`;
+      }
+      loadViewerNilai(targetId, label);
+    }
+
+    window.vLoad = function (id) {
+      try { sessionStorage.setItem('wk_child', id); } catch (e) {}
+      const kid = window.WK.children.find(c => c.id === id);
+      loadViewerNilai(id, kid ? kid.name : '');
+    };
+
+    async function loadViewerNilai(studentId, label) {
+      const body = document.getElementById('viewerBody');
+      if (!body) return;
+      body.innerHTML = loadingHTML();
+      const client = sb();
+      const { data: grades } = await client.from('grades')
+        .select('score, grade_components!inner(name, subject_name, semester, weight, is_published)')
+        .eq('student_id', studentId).eq('grade_components.is_published', true)
+        .order('grade_components.subject_name');
+      const list = (grades || []).filter(g => g.grade_components);
+
+      const bySub = {};
+      list.forEach(g => {
+        const s = g.grade_components.subject_name;
+        (bySub[s] = bySub[s] || { ganjil: [], genap: [] });
+        bySub[s][g.grade_components.semester === 'Genap' ? 'genap' : 'ganjil'].push(g);
+      });
+
+      body.innerHTML = !list.length
+        ? emptyHTML('📝', 'Belum Ada Nilai', 'Wali kelas belum mempublikasikan nilai apa pun.')
+        : Object.keys(bySub).map(sub => {
+          const rows = bySub[sub];
+          const all = [...rows.ganjil, ...rows.genap];
+          const avg = (all.reduce((s, g) => s + g.score, 0) / all.length).toFixed(1);
+          return `<div class="card" style="margin-bottom:14px">
+            <div class="card-head"><div class="card-title">📚 ${esc(sub)}</div>
+            <span class="badge badge-pink">Rata-rata: ${avg}</span></div>
+            ${['ganjil', 'genap'].map(sem => rows[sem].length ? `
+              <b style="font-size:12.5px;color:var(--muted-mauve);text-transform:uppercase">Semester ${sem === 'ganjil' ? 'Ganjil' : 'Genap'}</b>
+              <div class="table-wrap" style="margin:6px 0 12px"><table class="table" style="min-width:380px">
+                <thead><tr><th>Komponen</th><th style="width:110px">Nilai</th></tr></thead>
+                <tbody>${rows[sem].map(g => `<tr><td>${esc(g.grade_components.name)}</td>
+                  <td><b style="color:${g.score >= 75 ? 'var(--success)' : g.score >= 60 ? 'var(--warning)' : 'var(--danger)'}">${g.score}</b></td></tr>`).join('')}</tbody>
+              </table></div>` : '').join('')}
+          </div>`;
+        }).join('');
+    }
+
+    function switchTab(id) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === id));
+    }
+  </script>
+</body>
+</html>

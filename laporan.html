@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Laporan — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Laporan & Rekapitulasi'; window.PAGE_ROLES = ['teacher', 'student', 'parent'];</script>
+  <div id="content"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher', 'student', 'parent'], init);
+
+    const ATT_LABEL = { H: 'Hadir', S: 'Sakit', I: 'Izin', A: 'Alpa', T: 'Terlambat', D: 'Dispensasi' };
+
+    function myClassId() {
+      const role = window.WK.profile.role;
+      if (role !== 'parent') return window.WK.classId;
+      try {
+        const kid = window.WK.children.find(c => String(c.id) === String(sessionStorage.getItem('wk_child')));
+        if (kid) return kid.class_id;
+      } catch (e) {}
+      return window.WK.children.length ? window.WK.children[0].class_id : null;
+    }
+
+    async function init() {
+      const role = window.WK.profile.role;
+      const cid = myClassId();
+      if (!cid) { document.getElementById('content').innerHTML = `<div class="card">${emptyHTML('🔗', 'Kelas Tidak Ditemukan', 'Akun belum terhubung kelas.')}</div>`; return; }
+
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>📈 Laporan & Rekapitulasi</h2>
+        <p>${role === 'teacher' ? 'Pilih jenis laporan, filter periodenya, lalu cetak atau ekspor.' : 'Laporan ringkas yang relevan untuk Anda.'}</p></div>
+        <div class="card no-print">
+          <div class="form-row">
+            <div class="form-group"><label>Jenis Laporan</label>
+              <select id="repType" class="form-control">
+                <option value="siswa">Data Siswa</option>
+                <option value="harian">Kehadiran Harian</option>
+                <option value="bulanan">Rekap Kehadiran Bulanan</option>
+                <option value="semester">Rekap Kehadiran Semester</option>
+                <option value="nilai">Rekap Nilai</option>
+                <option value="prestasi">Prestasi Siswa</option>
+                <option value="pelanggaran">Pelanggaran</option>
+                <option value="admin">Ringkasan Administrasi Kelas</option>
+              </select></div>
+            <div class="form-group"><label>Dari Tanggal</label><input type="date" id="repFrom" class="form-control"></div>
+            <div class="form-group"><label>Sampai</label><input type="date" id="repTo" class="form-control"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" id="btnGen">📄 Tampilkan Laporan</button>
+            <button class="btn btn-outline" onclick="exportCurrent()">📤 Export CSV</button>
+            <button class="btn btn-outline" onclick="printPage()">🖨️ Cetak / PDF</button>
+          </div>
+          <p class="form-help">🖨️ Untuk PDF: tekan Cetak lalu pilih "Simpan sebagai PDF" di dialog cetak browser Anda.</p>
+        </div>
+        <div id="repBody"></div>`;
+
+      // default periode: bulan ini
+      const now = new Date();
+      document.getElementById('repFrom').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      document.getElementById('repTo').value = todayISO();
+      document.getElementById('btnGen').addEventListener('click', generate);
+      if (role !== 'teacher') {
+        // siswa/ortu: batasi jenis laporan
+        document.getElementById('repType').innerHTML = `
+          <option value="bulanan">Rekap Kehadiran Bulanan</option>
+          <option value="nilai">Rekap Nilai (yang dipublikasikan)</option>`;
+      }
+      generate();
+    }
+
+    async function generate() {
+      const body = document.getElementById('repBody');
+      const type = document.getElementById('repType').value;
+      const from = document.getElementById('repFrom').value;
+      const to = document.getElementById('repTo').value;
+      const cid = myClassId();
+      const cls = window.WK.className || 'Kelas';
+      body.innerHTML = loadingHTML('Menyusun laporan...');
+
+      const client = sb();
+      const isTeacher = window.WK.profile.role === 'teacher';
+      let title = '', tablesHTML = '', rows = [], csvName = 'laporan';
+
+      if (type === 'siswa') {
+        const { data } = await client.from('students').select('*').eq('class_id', cid).order('full_name');
+        const list = data || [];
+        title = 'Laporan Data Siswa';
+        rows = [['No', 'NIS', 'Nama', 'JK', 'TTL', 'Ayah', 'Ibu', 'HP Ortu', 'Status']];
+        list.forEach((s, i) => rows.push([i + 1, s.nis, s.full_name, s.gender,
+          (s.place_of_birth || '-') + ', ' + (s.date_of_birth ? fmtDateShort(s.date_of_birth) : '-'),
+          s.father_name || '-', s.mother_name || '-', s.parent_phone || '-', s.status]));
+        csvName = 'laporan-data-siswa';
+        tablesHTML = tableHTML(rows);
+      }
+
+      else if (type === 'harian') {
+        const { data } = await client.from('attendance_records')
+          .select('status, note, students(full_name, nis), attendance_sessions!inner(date, class_id)')
+          .eq('attendance_sessions.class_id', cid).eq('attendance_sessions.date', to);
+        const list = data || [];
+        title = 'Laporan Kehadiran Harian — ' + fmtDate(to);
+        rows = [['No', 'NIS', 'Nama', 'Status', 'Keterangan']];
+        list.forEach((r, i) => rows.push([i + 1, r.students ? r.students.nis : '-', r.students ? r.students.full_name : '-', ATT_LABEL[r.status] || r.status, r.note || '']));
+        csvName = 'kehadiran-harian-' + to;
+        tablesHTML = list.length ? tableHTML(rows) : emptyHTML('✅', 'Tidak Ada Data', 'Belum ada absensi pada tanggal tersebut.');
+      }
+
+      else if (type === 'bulanan' || type === 'semester') {
+        const { data: st } = await client.from('students').select('id, full_name, nis').eq('class_id', cid).order('full_name');
+        const students = st || [];
+        const { data: recs } = await client.from('attendance_records')
+          .select('status, student_id, attendance_sessions!inner(date, class_id)')
+          .eq('attendance_sessions.class_id', cid).gte('attendance_sessions.date', from).lte('attendance_sessions.date', to);
+        const per = {};
+        students.forEach(s => per[s.id] = { H: 0, S: 0, I: 0, A: 0, T: 0, D: 0 });
+        (recs || []).forEach(r => { if (per[r.student_id] && per[r.student_id][r.status] !== undefined) per[r.student_id][r.status]++; });
+
+        title = type === 'bulanan' ? 'Rekap Kehadiran Bulanan' : 'Rekap Kehadiran Semester';
+        rows = [['No', 'NIS', 'Nama', 'Hadir', 'Sakit', 'Izin', 'Alpa', 'Terlambat', 'Dispensasi', '% Hadir']];
+        students.forEach((s, i) => {
+          const p = per[s.id];
+          const t = p.H + p.S + p.I + p.A + p.T + p.D;
+          rows.push([i + 1, s.nis, s.full_name, p.H, p.S, p.I, p.A, p.T, p.D, t ? Math.round((p.H + p.D) / t * 100) + '%' : '-']);
+        });
+        csvName = `rekap-kehadiran-${from}_${to}`;
+        tablesHTML = students.length ? tableHTML(rows) : emptyHTML('🎓', 'Belum Ada Siswa', 'Tambahkan siswa terlebih dahulu.');
+      }
+
+      else if (type === 'nilai') {
+        const { data: st } = await client.from('students').select('id, full_name, nis').eq('class_id', cid).order('full_name');
+        const students = st || [];
+        let q = client.from('grades')
+          .select('score, student_id, grade_components!inner(name, subject_name, semester, is_published, class_id)')
+          .eq('grade_components.class_id', cid);
+        if (!isTeacher) q = q.eq('grade_components.is_published', true);
+        const { data: grades } = await q;
+        const comps = {};
+        (grades || []).forEach(g => { comps[g.grade_components.name + '|' + g.grade_components.subject_name] = true; });
+        const compList = Object.keys(comps).sort();
+        const perStudent = {};
+        (grades || []).forEach(g => {
+          perStudent[g.student_id] = perStudent[g.student_id] || {};
+          perStudent[g.student_id][g.grade_components.name + '|' + g.grade_components.subject_name] = g.score;
+        });
+
+        title = 'Rekap Nilai' + (isTeacher ? '' : ' (Dipublikasikan)');
+        rows = [['No', 'NIS', 'Nama', ...compList.map(c => c.replace('|', ' — ')), 'Rata-rata']];
+        students.forEach((s, i) => {
+          const gs = perStudent[s.id] || {};
+          const vals = compList.map(c => gs[c] !== undefined ? gs[c] : '');
+          const nums = vals.filter(v => v !== '').map(Number);
+          rows.push([i + 1, s.nis, s.full_name, ...vals, nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1) : '-']);
+        });
+        csvName = 'rekap-nilai';
+        tablesHTML = students.length && compList.length ? tableHTML(rows) : emptyHTML('📝', 'Belum Ada Nilai', 'Belum ada data nilai pada periode/komponen ini.');
+      }
+
+      else if (type === 'prestasi') {
+        const { data } = await client.from('achievements').select('*, students(full_name)').eq('class_id', cid).order('achievement_date', { ascending: false });
+        const list = data || [];
+        title = 'Laporan Prestasi Siswa';
+        rows = [['No', 'Nama', 'Prestasi', 'Tingkat', 'Tanggal', 'Keterangan']];
+        list.forEach((a, i) => rows.push([i + 1, a.students ? a.students.full_name : '-', a.title, a.level || '-', fmtDateShort(a.achievement_date), a.description || '']));
+        csvName = 'laporan-prestasi';
+        tablesHTML = list.length ? tableHTML(rows) : emptyHTML('🏆', 'Belum Ada Prestasi', 'Belum ada prestasi tercatat.');
+      }
+
+      else if (type === 'pelanggaran') {
+        const { data } = await client.from('violations').select('*, students(full_name)').eq('class_id', cid).order('violation_date', { ascending: false });
+        const list = data || [];
+        title = 'Laporan Pelanggaran Siswa';
+        rows = [['No', 'Nama', 'Jenis', 'Tanggal', 'Tindak Lanjut', 'Keterangan']];
+        list.forEach((v, i) => rows.push([i + 1, v.students ? v.students.full_name : '-', v.type, fmtDateShort(v.violation_date), v.follow_up || '-', v.description || '']));
+        csvName = 'laporan-pelanggaran';
+        tablesHTML = list.length ? tableHTML(rows) : emptyHTML('⚠️', 'Tidak Ada Pelanggaran', 'Tidak ada pelanggaran tercatat. 👏');
+      }
+
+      else if (type === 'admin') {
+        const [inv, off, docs] = await Promise.all([
+          client.from('class_inventory').select('*').eq('class_id', cid),
+          client.from('class_officers').select('*').eq('class_id', cid).order('position_order'),
+          client.from('documents').select('*').eq('class_id', cid)
+        ]);
+        title = 'Ringkasan Administrasi Kelas';
+        rows = [['Bagian', 'Keterangan', 'Jumlah']];
+        rows.push(['Inventaris', 'Jumlah jenis barang', (inv.data || []).length]);
+        rows.push(['Pengurus', 'Jumlah pengurus tercatat', (off.data || []).length]);
+        rows.push(['Arsip', 'Jumlah dokumen tersimpan', (docs.data || []).length]);
+        csvName = 'ringkasan-administrasi';
+        tablesHTML = `
+          <div class="grid-2-even">
+            <div><h4 style="margin:12px 0 6px;font-size:14px">🪑 Inventaris (${(inv.data || []).length})</h4>
+              ${tableHTML([['Barang', 'Jumlah', 'Kondisi'], ...(inv.data || []).map(i => [i.item_name, i.quantity, i.condition || '-'])])}</div>
+            <div><h4 style="margin:12px 0 6px;font-size:14px">🧑‍💼 Pengurus (${(off.data || []).length})</h4>
+              ${tableHTML([['Jabatan', 'Nama'], ...(off.data || []).map(o => [o.position, o.student_name])])}</div>
+          </div>
+          <h4 style="margin:12px 0 6px;font-size:14px">🗂️ Arsip Dokumen (${(docs.data || []).length})</h4>
+          ${tableHTML([['Judul', 'Jenis', 'Diunggah'], ...(docs.data || []).map(d => [d.title, d.doc_type || '-', fmtDateTime(d.created_at)])])}`;
+      }
+
+      window._repRows = rows;
+      window._repCsvName = csvName;
+
+      body.innerHTML = `
+        <div class="card print-only" style="border:none;box-shadow:none;display:none"></div>
+        <div class="card" id="printArea">
+          <div class="print-only" style="margin-bottom:14px;display:none">
+            <div style="text-align:center;margin-bottom:6px">
+              <div style="font-size:22px;font-weight:800">🌸 WALKELAS</div>
+              <div style="font-size:12px">Wali Kelas Digital — ${esc(cls)}</div>
+            </div>
+            <hr style="border:1px solid var(--pale-border)">
+          </div>
+          <div class="card-head no-print" style="margin-bottom:14px">
+            <div><div class="card-title" style="font-size:18px">📄 ${title}</div>
+              ${from && to && type !== 'siswa' ? `<div class="card-sub">Periode: ${fmtDate(from)} — ${fmtDate(to)}</div>` : `<div class="card-sub">Tanggal cetak: ${fmtDate(new Date().toISOString())}</div>`}</div>
+          </div>
+          ${tablesHTML}
+        </div>`;
+    }
+
+    function tableHTML(rows) {
+      if (!rows || !rows.length) return '';
+      return `<div class="table-wrap"><table class="table">
+        <thead><tr>${rows[0].map((h, i) => `<th style="${i === 0 ? 'width:44px' : ''}">${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.slice(1).map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+      </table></div>`;
+    }
+
+    function exportCurrent() {
+      const rows = window._repRows;
+      if (!rows || rows.length < 2) { toastInfo('Tampilkan laporan berisi data dulu.'); return; }
+      exportCSV(window._repCsvName + '.csv', rows.map(r => r.map(String)));
+    }
+  </script>
+  <style>
+    @media print {
+      .print-only { display: block !important; }
+      #printArea { border: none !important; box-shadow: none !important; padding: 0 !important; }
+    }
+  </style>
+</body>
+</html>

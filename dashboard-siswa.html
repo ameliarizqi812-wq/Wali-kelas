@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard Siswa — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Dashboard'; window.PAGE_ROLES = ['student'];</script>
+  <div id="content"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['student'], initDashboard);
+
+    async function initDashboard() {
+      const el = document.getElementById('content');
+      const { studentId, profile } = window.WK;
+      const client = sb();
+
+      if (!studentId) {
+        el.innerHTML = `<div class="card">${emptyHTML('🔗', 'Akun Belum Terhubung', 'Akun Anda belum dikaitkan dengan data siswa. Hubungi wali kelas Anda.')}</div>`;
+        return;
+      }
+
+      el.innerHTML = `<div class="page-head"><h2>${greeting()}, ${esc(profile.full_name.split(' ')[0])} 🎒</h2><p>Ringkasan data pribadi Anda di kelas.</p></div><div id="dashBody">${skeletonRows(6)}</div>`;
+
+      const [stR, classR, attR, annR, agendaR, noteR, achR, schedR] = await Promise.all([
+        client.from('students').select('full_name, nis, photo_url, classes(id, name, academic_year, homeroom_teacher_id, profiles(full_name))').eq('id', studentId).single(),
+        Promise.resolve(null),
+        client.from('attendance_records').select('status, attendance_sessions(date)').eq('student_id', studentId).order('attendance_sessions.date', { ascending: false }).limit(60),
+        client.from('announcements').select('title, body, created_at, is_pinned').eq('class_id', window.WK.classId).order('created_at', { ascending: false }).limit(4),
+        client.from('class_agendas').select('title, agenda_date, start_time, type').eq('class_id', window.WK.classId).gte('agenda_date', todayISO()).order('agenda_date', { ascending: true }).limit(4),
+        client.from('student_notes').select('category, note, created_at').eq('student_id', studentId).in('visibility', ['student', 'both']).order('created_at', { ascending: false }).limit(4),
+        client.from('achievements').select('title, level, achievement_date').eq('student_id', studentId).order('achievement_date', { ascending: false }).limit(4),
+        client.from('schedules').select('day, start_time, end_time, subject_name').eq('class_id', window.WK.classId).eq('day', dayNameEn(new Date())).order('start_time')
+      ]);
+
+      const st = stR.data;
+      if (!st) { document.getElementById('dashBody').innerHTML = emptyHTML('🔗', 'Data Siswa Tidak Ditemukan', 'Hubungi wali kelas Anda.'); return; }
+
+      const recs = attR.data || [];
+      const stats = { H: 0, S: 0, I: 0, A: 0, T: 0, D: 0 };
+      recs.forEach(r => { if (stats[r.status] !== undefined) stats[r.status]++; });
+      const tot = stats.H + stats.S + stats.I + stats.A + stats.T + stats.D;
+      const pct = tot ? Math.round(((stats.H + stats.D) / tot) * 100) : 0;
+
+      // nilai dipublikasikan
+      const { data: pubGrades } = await client.from('grades')
+        .select('score, grade_components(id, name, weight, is_published, subject_name, semester, grade_category)')
+        .eq('student_id', studentId).eq('grade_components.is_published', true).order('created_at', { ascending: false }).limit(10);
+
+      const grades = (pubGrades || []).filter(g => g.grade_components);
+      const avg = grades.length ? (grades.reduce((s, g) => s + (g.score || 0), 0) / grades.length).toFixed(1) : null;
+
+      const cls = st.classes || {};
+      const today = new Date();
+      const schedToday = schedR.data || [];
+
+      document.getElementById('dashBody').innerHTML = `
+        <div class="card card-hover" style="margin-bottom:18px;background:var(--grad-soft)">
+          <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+            <div class="avatar lg">${st.photo_url ? `<img src="${esc(st.photo_url)}">` : esc(initials(st.full_name))}</div>
+            <div style="flex:1;min-width:200px">
+              <h3 style="font-size:20px;font-weight:800">${esc(st.full_name)}</h3>
+              <p style="color:var(--muted-mauve);font-size:13.5px">NIS ${esc(st.nis || '-')} · Kelas <b>${esc(cls.name || '-')}</b> · TA ${esc(cls.academic_year || '-')}</p>
+              ${cls.profiles ? `<p style="color:var(--muted-mauve);font-size:13px">Wali Kelas: <b>${esc(cls.profiles.full_name)}</b></p>` : ''}
+            </div>
+            <div style="text-align:center;background:#fff;border-radius:14px;padding:12px 20px;box-shadow:var(--shadow)">
+              <div style="font-size:26px;font-weight:800;color:var(--deep-rose)">${pct}%</div>
+              <div style="font-size:12px;color:var(--muted-mauve);font-weight:700">Kehadiran</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+          ${statCard('✅', 'green', stats.H, 'Hadir')}
+          ${statCard('🤒', 'orange', stats.S, 'Sakit')}
+          ${statCard('📄', 'blue', stats.I, 'Izin')}
+          ${statCard('❌', 'red', stats.A, 'Alpa')}
+          ${statCard('⏰', 'pink', stats.T, 'Terlambat')}
+          ${statCard('📝', 'rose', avg === null ? '–' : avg, 'Rata-rata Nilai')}
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">📚</span> Jadwal Hari Ini (${HARI_ID[today.getDay()]})</div>
+            <a class="btn btn-soft btn-sm" href="jadwal.html">Semua Jadwal</a></div>
+            ${schedToday.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Jam</th><th>Mata Pelajaran</th></tr></thead><tbody>
+              ${schedToday.map(s => `<tr><td>${s.start_time.slice(0,5)}–${s.end_time.slice(0,5)}</td><td>${esc(s.subject_name)}</td></tr>`).join('')}
+            </tbody></table></div>` : emptyHTML('📚', 'Tidak Ada Pelajaran', 'Hari ini tidak ada jadwal pelajaran. Selamat beristirahat! 🎉')}
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="ico">📅</span> Agenda Terdekat</div>
+            ${agendaR.data && agendaR.data.length ? agendaR.data.map(a => `
+              <div class="list-item"><div class="li-ico">📅</div><div class="li-body">
+                <div class="li-title">${esc(a.title)}</div>
+                <div class="li-desc">${fmtDate(a.agenda_date)}${a.start_time ? ' · ' + a.start_time.slice(0,5) : ''}</div>
+              </div></div>`).join('') : emptyHTML('📅', 'Belum Ada Agenda', 'Agenda kelas yang akan datang tampil di sini.')}
+          </div>
+        </div>
+
+        <div class="grid-2-even" style="margin-top:18px">
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">📢</span> Pengumuman Kelas</div>
+            <a class="btn btn-soft btn-sm" href="pengumuman.html">Semua</a></div>
+            ${annR.data && annR.data.length ? annR.data.map(a => `
+              <div class="list-item"><div class="li-ico">📣</div><div class="li-body">
+                <div class="li-title">${a.is_pinned ? '📌 ' : ''}${esc(a.title)}</div>
+                <div class="li-desc">${esc((a.body || '').slice(0, 120))}${(a.body || '').length > 120 ? '…' : ''}</div>
+                <div class="li-meta">${timeAgo(a.created_at)}</div>
+              </div></div>`).join('') : emptyHTML('📢', 'Belum Ada Pengumuman', 'Pengumuman dari wali kelas akan tampil di sini.')}
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">🗒️</span> Catatan untuk Saya</div>
+            <a class="btn btn-soft btn-sm" href="catatan-siswa.html">Semua</a></div>
+            ${noteR.data && noteR.data.length ? noteR.data.map(n => `
+              <div class="list-item"><div class="li-ico">✍️</div><div class="li-body">
+                <div class="li-title">${esc(catLabel(n.category))}</div>
+                <div class="li-desc">${esc((n.note || '').slice(0, 120))}${(n.note || '').length > 120 ? '…' : ''}</div>
+                <div class="li-meta">${timeAgo(n.created_at)}</div>
+              </div></div>`).join('') : emptyHTML('🗒️', 'Belum Ada Catatan', 'Catatan yang dibagikan wali kelas akan tampil di sini.')}
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:18px">
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">🏆</span> Prestasi Saya</div>
+            <a class="btn btn-soft btn-sm" href="administrasi.html">Detail</a></div>
+            ${achR.data && achR.data.length ? achR.data.map(a => `
+              <div class="list-item"><div class="li-ico">🏆</div><div class="li-body">
+                <div class="li-title">${esc(a.title)}</div>
+                <div class="li-desc">Tingkat ${esc(a.level || '-')} · ${fmtDate(a.achievement_date)}</div>
+              </div></div>`).join('') : emptyHTML('🏆', 'Belum Ada Prestasi', 'Prestasi Anda yang dicatat wali kelas akan tampil di sini.')}
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">📝</span> Nilai Terbaru Dipublikasikan</div>
+            <a class="btn btn-soft btn-sm" href="nilai.html">Lihat Nilai</a></div>
+            ${grades.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Komponen</th><th>Nilai</th></tr></thead><tbody>
+              ${grades.slice(0, 6).map(g => `<tr><td>${esc(g.grade_components.name)}<br><small style="color:var(--muted-mauve)">${esc(g.grade_components.subject_name || '-')} · ${esc(g.grade_components.semester || '-')}</small></td><td><b>${g.score ?? '-'}</b></td></tr>`).join('')}
+            </tbody></table></div>` : emptyHTML('📝', 'Belum Ada Nilai', 'Nilai yang sudah dipublikasikan wali kelas akan tampil di sini.')}
+          </div>
+        </div>`;
+
+      // Grafik mini komposisi kehadiran
+      if (tot > 0) {
+        // (grafik opsional bisa ditambah di absensi.html)
+      }
+    }
+
+    function statCard(ico, color, val, label) {
+      return `<div class="stat-card"><div class="s-ico ${color}">${ico}</div><div><div class="s-val">${val}</div><div class="s-label">${label}</div></div></div>`;
+    }
+    function catLabel(c) {
+      return { akademik: 'Akademik', sikap: 'Sikap', disiplin: 'Kedisiplinan', partisipasi: 'Partisipasi', sosial: 'Hub. Sosial', prestasi: 'Prestasi', pelanggaran: 'Pelanggaran', pembinaan: 'Pembinaan', khusus: 'Khusus' }[c] || c;
+    }
+    function dayNameEn(d) {
+      return ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][d.getDay()];
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catatan Siswa — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Catatan Siswa'; window.PAGE_ROLES = ['teacher', 'student', 'parent'];</script>
+  <div id="content"></div>
+
+  <!-- Modal catatan -->
+  <div class="modal-overlay" id="modalNote">
+    <div class="modal">
+      <div class="modal-head"><h3 id="noteTitle">Tulis Catatan</h3><button class="btn-icon" onclick="closeModal('modalNote')">✕</button></div>
+      <div class="modal-body">
+        <form id="formNote" onsubmit="return false">
+          <input type="hidden" id="n_id">
+          <div class="form-group"><label>Siswa <span class="req">*</span></label>
+            <select id="n_student" class="form-control" required></select></div>
+          <div class="form-row">
+            <div class="form-group"><label>Kategori <span class="req">*</span></label>
+              <select id="n_cat" class="form-control">
+                <option value="akademik">Perkembangan Akademik</option>
+                <option value="sikap">Sikap</option>
+                <option value="disiplin">Kedisiplinan</option>
+                <option value="partisipasi">Partisipasi</option>
+                <option value="sosial">Hubungan Sosial</option>
+                <option value="prestasi">Prestasi</option>
+                <option value="pelanggaran">Pelanggaran</option>
+                <option value="pembinaan">Pembinaan</option>
+                <option value="khusus">Catatan Khusus</option>
+              </select></div>
+            <div class="form-group"><label>Siapa yang boleh melihat? <span class="req">*</span></label>
+              <select id="n_vis" class="form-control">
+                <option value="private">🔒 Pribadi wali kelas saja</option>
+                <option value="student">🎒 Siswa</option>
+                <option value="parent">👨‍👩‍👧 Orang tua</option>
+                <option value="both">🎒+👨‍👩‍👧 Siswa & orang tua</option>
+              </select></div>
+          </div>
+          <div class="form-group"><label>Isi Catatan <span class="req">*</span></label>
+            <textarea id="n_note" class="form-control" rows="5" placeholder="Tulis catatan perkembangan siswa..." required></textarea></div>
+          <p class="form-help">⚠️ Catatan berstatus <b>Pribadi</b> tidak akan pernah tampil pada siswa maupun orang tua — keamanan ini ditegakkan oleh kebijakan database (RLS), bukan hanya disembunyikan.</p>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalNote')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveNote">💾 Simpan Catatan</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher', 'student', 'parent'], () => {
+      const role = window.WK.profile.role;
+      if (role === 'teacher') initTeacher();
+      else initViewer();
+    });
+
+    const CAT_LABEL = {
+      akademik: 'Akademik', sikap: 'Sikap', disiplin: 'Kedisiplinan', partisipasi: 'Partisipasi',
+      sosial: 'Hub. Sosial', prestasi: 'Prestasi', pelanggaran: 'Pelanggaran', pembinaan: 'Pembinaan', khusus: 'Khusus'
+    };
+    const VIS_LABEL = { private: '🔒 Pribadi', student: '🎒 Siswa', parent: '👨‍👩‍👧 Ortu', both: '🎒 Siswa & Ortu' };
+    const CAT_BADGE = { prestasi: 'badge-green', pelanggaran: 'badge-red', pembinaan: 'badge-orange' };
+    let STUDENTS = [];
+
+    /* ================= WALI KELAS ================= */
+    async function initTeacher() {
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>🗒️ Catatan Perkembangan Siswa</h2>
+        <p>Catat perkembangan akademik, sikap, dan pembinaan. Atur siapa yang berhak membaca setiap catatan.</p></div>
+        <div class="card">
+          <div class="filter-bar">
+            <div class="f-item" style="flex:2;min-width:200px"><label>Cari</label>
+              <input type="search" id="nq" class="form-control" placeholder="Cari nama siswa atau isi catatan..."></div>
+            <div class="f-item"><label>Kategori</label>
+              <select id="ncat" class="form-control"><option value="">Semua</option>
+                ${Object.keys(CAT_LABEL).map(k => `<option value="${k}">${CAT_LABEL[k]}</option>`).join('')}</select></div>
+            <div class="f-item"><label>Visibilitas</label>
+              <select id="nvis" class="form-control"><option value="">Semua</option>
+                ${Object.keys(VIS_LABEL).map(k => `<option value="${k}">${VIS_LABEL[k]}</option>`).join('')}</select></div>
+          </div>
+          <button class="btn btn-primary" onclick="openNote()" style="margin-bottom:16px">➕ Tulis Catatan Baru</button>
+          <div id="noteList">${skeletonRows(3)}</div>
+        </div>`;
+
+      const { data: st } = await sb().from('students').select('id, full_name')
+        .eq('class_id', window.WK.classId).eq('status', 'aktif').order('full_name');
+      STUDENTS = st || [];
+      ['nq', 'ncat', 'nvis'].forEach(id => document.getElementById(id).addEventListener('input', renderNotes));
+      loadNotes();
+    }
+
+    async function loadNotes() {
+      const { data, error } = await sb().from('student_notes')
+        .select('*, students(full_name)')
+        .eq('class_id', window.WK.classId).order('created_at', { ascending: false }).limit(100);
+      if (error) { toastError(sbError(error)); return; }
+      window._notes = data || [];
+      renderNotes();
+    }
+
+    function renderNotes() {
+      const q = (document.getElementById('nq').value || '').toLowerCase();
+      const cat = document.getElementById('ncat').value;
+      const vis = document.getElementById('nvis').value;
+      const list = (window._notes || []).filter(n =>
+        (!q || (n.students && n.students.full_name.toLowerCase().includes(q)) || (n.note || '').toLowerCase().includes(q)) &&
+        (!cat || n.category === cat) && (!vis || n.visibility === vis));
+
+      document.getElementById('noteList').innerHTML = list.length ? list.map(n => `
+        <div class="card card-hover" style="margin-bottom:12px;padding:16px">
+          <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+            <div class="li-ico" style="width:44px;height:44px;border-radius:12px;background:var(--light-pink);display:flex;align-items:center;justify-content:center;font-size:18px">✍️</div>
+            <div style="flex:1;min-width:180px">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <b>${esc(n.students ? n.students.full_name : '-')}</b>
+                <span class="badge ${CAT_BADGE[n.category] || 'badge-pink'}">${CAT_LABEL[n.category] || n.category}</span>
+                <span class="badge badge-gray">${VIS_LABEL[n.visibility] || n.visibility}</span>
+              </div>
+              <p style="font-size:13.5px;margin-top:7px;color:var(--dark-plum)">${esc(n.note)}</p>
+              <div style="font-size:11.5px;color:var(--rose-pink);font-weight:700;margin-top:5px">${timeAgo(n.created_at)}</div>
+            </div>
+            <div style="white-space:nowrap">
+              <button class="btn-icon" title="Edit" onclick="openNote('${n.id}')">✏️</button>
+              <button class="btn-icon danger" title="Hapus" onclick="hapusNote('${n.id}')">🗑️</button>
+            </div>
+          </div>
+        </div>`).join('')
+        : emptyHTML('🗒️', 'Belum Ada Catatan', 'Tulis catatan perkembangan pertama untuk siswa Anda.',
+          `<button class="btn btn-primary" onclick="openNote()">➕ Tulis Catatan</button>`);
+    }
+
+    function openNote(id) {
+      const n = id ? (window._notes || []).find(x => x.id === id) : null;
+      document.getElementById('noteTitle').textContent = n ? 'Edit Catatan' : 'Tulis Catatan';
+      document.getElementById('n_id').value = n ? n.id : '';
+      document.getElementById('n_student').innerHTML = STUDENTS.map(s =>
+        `<option value="${s.id}" ${n && n.student_id === s.id ? 'selected' : ''}>${esc(s.full_name)}</option>`).join('');
+      document.getElementById('n_cat').value = n ? n.category : 'akademik';
+      document.getElementById('n_vis').value = n ? n.visibility : 'private';
+      document.getElementById('n_note').value = n ? n.note : '';
+      openModal('modalNote');
+    }
+
+    document.getElementById('btnSaveNote').addEventListener('click', async () => {
+      const id = document.getElementById('n_id').value;
+      const payload = {
+        class_id: window.WK.classId,
+        student_id: document.getElementById('n_student').value,
+        category: document.getElementById('n_cat').value,
+        visibility: document.getElementById('n_vis').value,
+        note: document.getElementById('n_note').value.trim(),
+        author_id: window.WK.userId
+      };
+      if (!payload.student_id || !payload.note) { toastError('Siswa dan isi catatan wajib diisi.'); return; }
+      try {
+        if (id) {
+          const { error } = await sb().from('student_notes').update(payload).eq('id', id);
+          if (error) throw error;
+          toast('Catatan diperbarui.');
+        } else {
+          const { error } = await sb().from('student_notes').insert(payload);
+          if (error) throw error;
+          toast('Catatan disimpan.');
+          // notifikasi jika dibagikan
+          if (payload.visibility !== 'private') {
+            try {
+              const { data: u } = await sb().from('students').select('user_id, full_name, parent_student_relationships(parent_profile_id)').eq('id', payload.student_id).single();
+              const ids = [];
+              if (u) {
+                if (u.user_id && (payload.visibility === 'student' || payload.visibility === 'both')) ids.push(u.user_id);
+                if (payload.visibility === 'parent' || payload.visibility === 'both')
+                  (u.parent_student_relationships || []).forEach(r => r.parent_profile_id && ids.push(r.parent_profile_id));
+              }
+              await notify(ids, 'Catatan Baru untuk ' + (u ? u.full_name : 'Siswa'), 'Wali kelas menulis catatan yang bisa Anda lihat.', 'note');
+            } catch (e) {}
+          }
+        }
+        closeModal('modalNote');
+        loadNotes();
+      } catch (e) { toastError(sbError(e)); }
+    });
+
+    function hapusNote(id) {
+      confirmDelete('catatan ini', async () => {
+        const { error } = await sb().from('student_notes').delete().eq('id', id);
+        if (error) throw error;
+        toast('Catatan dihapus.');
+        loadNotes();
+      });
+    }
+
+    /* ================= SISWA / ORANG TUA ================= */
+    async function initViewer() {
+      const role = window.WK.profile.role;
+      let targetId, heading;
+      if (role === 'student') {
+        targetId = window.WK.studentId;
+        heading = `<div class="page-head"><h2>🗒️ Catatan untuk Saya</h2><p>Catatan yang dibagikan wali kelas kepada Anda.</p></div>`;
+      } else {
+        const kids = window.WK.children;
+        if (!kids.length) { document.getElementById('content').innerHTML = `<div class="card">${emptyHTML('🔗', 'Belum Ada Anak', 'Akun Anda belum terhubung dengan siswa.')}</div>`; return; }
+        try { targetId = sessionStorage.getItem('wk_child'); } catch (e) {}
+        if (!kids.find(c => String(c.id) === String(targetId))) targetId = kids[0].id;
+        const kid = kids.find(c => c.id === targetId);
+        heading = `<div class="page-head"><h2>🗒️ Catatan Anak</h2><p>Catatan perkembangan yang dibagikan wali kelas${kid ? ' untuk ' + esc(kid.name) : ''}.</p></div>
+          ${kids.length > 1 ? `<div class="card" style="margin-bottom:16px"><select class="form-control" style="max-width:320px" onchange="cvLoad(this.value)">
+            ${kids.map(c => `<option value="${c.id}" ${c.id === targetId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}`;
+      }
+      document.getElementById('content').innerHTML = heading + `<div id="viewerBody"></div>`;
+      loadViewerNotes(targetId);
+    }
+
+    window.cvLoad = function (id) {
+      try { sessionStorage.setItem('wk_child', id); } catch (e) {}
+      loadViewerNotes(id);
+    };
+
+    async function loadViewerNotes(studentId) {
+      const body = document.getElementById('viewerBody');
+      if (!body) return;
+      body.innerHTML = loadingHTML();
+      const role = window.WK.profile.role;
+      // RLS otomatis memfilter: siswa hanya melihat visibility student/both, ortu parent/both
+      const { data } = await sb().from('student_notes')
+        .select('category, note, created_at, students(full_name)')
+        .eq('student_id', studentId)
+        .in('visibility', role === 'student' ? ['student', 'both'] : ['parent', 'both'])
+        .order('created_at', { ascending: false }).limit(50);
+      const list = data || [];
+      body.innerHTML = list.length ? list.map(n => `
+        <div class="card card-hover" style="margin-bottom:12px;padding:16px">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <span class="badge ${CAT_BADGE[n.category] || 'badge-pink'}">${CAT_LABEL[n.category] || n.category}</span>
+            <span style="font-size:11.5px;color:var(--rose-pink);font-weight:700">${timeAgo(n.created_at)}</span>
+          </div>
+          <p style="font-size:14px;margin-top:10px">${esc(n.note)}</p>
+        </div>`).join('')
+        : emptyHTML('🗒️', 'Belum Ada Catatan', 'Wali kelas belum menulis catatan yang bisa Anda lihat.');
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard Orang Tua — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Dashboard'; window.PAGE_ROLES = ['parent'];</script>
+  <div id="content"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['parent'], initDashboard);
+
+    let selectedChild = null;
+
+    async function initDashboard() {
+      const el = document.getElementById('content');
+      const { children, profile } = window.WK;
+      const client = sb();
+
+      if (!children.length) {
+        el.innerHTML = `
+          <div class="page-head"><h2>${greeting()}, ${esc(profile.full_name.split(' ')[0])} 👨‍👩‍👧</h2></div>
+          <div class="card">${emptyHTML('🔗', 'Belum Ada Anak Terhubung', 'Akun Anda belum dikaitkan dengan data siswa mana pun. Wali kelas harus melakukan verifikasi hubungan orang tua–anak terlebih dahulu (lihat modul Data Siswa). Jika Anda merasa ini keliruan, hubungi wali kelas kelas anak Anda.')}</div>`;
+        return;
+      }
+
+      // Pilih anak (persist dalam sesi)
+      try { selectedChild = sessionStorage.getItem('wk_child'); } catch (e) {}
+      if (!children.find(c => String(c.id) === String(selectedChild))) selectedChild = children[0].id;
+
+      el.innerHTML = `
+        <div class="page-head">
+          <h2>${greeting()}, ${esc(profile.full_name.split(' ')[0])} 👨‍👩‍👧</h2>
+          <p>Pantau perkembangan anak Anda di sini.</p>
+        </div>
+        ${children.length > 1 ? `
+        <div class="card" style="margin-bottom:18px">
+          <label style="font-size:12.5px;font-weight:800;color:var(--muted-mauve);text-transform:uppercase">Pilih Anak</label>
+          <select id="childSelect" class="form-control" style="margin-top:6px;max-width:340px">
+            ${children.map(c => `<option value="${c.id}" ${c.id === selectedChild ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+          </select>
+        </div>` : ''}
+        <div id="childBody">${skeletonRows(6)}</div>`;
+
+      const sel = document.getElementById('childSelect');
+      if (sel) sel.addEventListener('change', () => {
+        selectedChild = sel.value;
+        try { sessionStorage.setItem('wk_child', selectedChild); } catch (e) {}
+        loadChild();
+      });
+
+      loadChild();
+    }
+
+    async function loadChild() {
+      const body = document.getElementById('childBody');
+      body.innerHTML = skeletonRows(6);
+      const client = sb();
+      const childId = selectedChild;
+
+      const [stR, attR, annR, agendaR, noteR, achR, msgR] = await Promise.all([
+        client.from('students').select('full_name, nis, photo_url, classes(name, academic_year, profiles(full_name))').eq('id', childId).single(),
+        client.from('attendance_records').select('status, attendance_sessions(date)').eq('student_id', childId).order('attendance_sessions.date', { ascending: false }).limit(60),
+        client.from('announcements').select('title, body, created_at, is_pinned').eq('class_id', getChildClass()).order('created_at', { ascending: false }).limit(4),
+        client.from('class_agendas').select('title, agenda_date, start_time, type').eq('class_id', getChildClass()).gte('agenda_date', todayISO()).order('agenda_date').limit(4),
+        client.from('student_notes').select('category, note, created_at').eq('student_id', childId).in('visibility', ['parent', 'both']).order('created_at', { ascending: false }).limit(4),
+        client.from('achievements').select('title, level, achievement_date').eq('student_id', childId).order('achievement_date', { ascending: false }).limit(4),
+        client.from('messages').select('id, subject, body, created_at, sender_id, is_read').eq('parent_id', window.WK.userId).order('created_at', { ascending: false }).limit(3)
+      ]);
+
+      const st = stR.data;
+      if (!st) { body.innerHTML = emptyHTML('🔗', 'Data Anak Tidak Ditemukan', 'Hubungi wali kelas Anda.'); return; }
+
+      const recs = attR.data || [];
+      const stats = { H: 0, S: 0, I: 0, A: 0, T: 0, D: 0 };
+      recs.forEach(r => { if (stats[r.status] !== undefined) stats[r.status]++; });
+      const tot = stats.H + stats.S + stats.I + stats.A + stats.T + stats.D;
+      const pct = tot ? Math.round(((stats.H + stats.D) / tot) * 100) : 0;
+
+      const { data: pubGrades } = await client.from('grades')
+        .select('score, grade_components(name, subject_name, semester)')
+        .eq('student_id', childId).eq('grade_components.is_published', true).order('created_at', { ascending: false }).limit(6);
+      const grades = (pubGrades || []).filter(g => g.grade_components);
+      const avg = grades.length ? (grades.reduce((s, g) => s + (g.score || 0), 0) / grades.length).toFixed(1) : null;
+
+      const cls = st.classes || {};
+      const msgs = (msgR.data || []).filter(m => m.sender_id !== window.WK.userId);
+
+      body.innerHTML = `
+        <div class="card card-hover" style="margin-bottom:18px;background:var(--grad-soft)">
+          <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+            <div class="avatar lg">${st.photo_url ? `<img src="${esc(st.photo_url)}">` : esc(initials(st.full_name))}</div>
+            <div style="flex:1;min-width:200px">
+              <h3 style="font-size:20px;font-weight:800">${esc(st.full_name)}</h3>
+              <p style="color:var(--muted-mauve);font-size:13.5px">NIS ${esc(st.nis || '-')} · Kelas <b>${esc(cls.name || '-')}</b> · TA ${esc(cls.academic_year || '-')}</p>
+              ${cls.profiles ? `<p style="color:var(--muted-mauve);font-size:13px">Wali Kelas: <b>${esc(cls.profiles.full_name)}</b></p>` : ''}
+            </div>
+            <div style="text-align:center;background:#fff;border-radius:14px;padding:12px 20px;box-shadow:var(--shadow)">
+              <div style="font-size:26px;font-weight:800;color:var(--deep-rose)">${pct}%</div>
+              <div style="font-size:12px;color:var(--muted-mauve);font-weight:700">Kehadiran</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+          ${statCard('✅', 'green', stats.H, 'Hadir')}
+          ${statCard('🤒', 'orange', stats.S, 'Sakit')}
+          ${statCard('📄', 'blue', stats.I, 'Izin')}
+          ${statCard('❌', 'red', stats.A, 'Alpa')}
+          ${statCard('⏰', 'pink', stats.T, 'Terlambat')}
+          ${statCard('📝', 'rose', avg === null ? '–' : avg, 'Rata-rata Nilai')}
+        </div>
+
+        <div class="grid-2-even">
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">📢</span> Pengumuman Kelas</div>
+            <a class="btn btn-soft btn-sm" href="pengumuman.html">Semua</a></div>
+            ${annR.data && annR.data.length ? annR.data.map(a => `
+              <div class="list-item"><div class="li-ico">📣</div><div class="li-body">
+                <div class="li-title">${a.is_pinned ? '📌 ' : ''}${esc(a.title)}</div>
+                <div class="li-desc">${esc((a.body || '').slice(0, 120))}${(a.body || '').length > 120 ? '…' : ''}</div>
+                <div class="li-meta">${timeAgo(a.created_at)}</div>
+              </div></div>`).join('') : emptyHTML('📢', 'Belum Ada Pengumuman', 'Pengumuman kelas akan tampil di sini.')}
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">💬</span> Pesan dari Wali Kelas</div>
+            <a class="btn btn-soft btn-sm" href="pesan.html">Buka Pesan</a></div>
+            ${msgs.length ? msgs.map(m => `
+              <div class="list-item"><div class="li-ico">✉️</div><div class="li-body">
+                <div class="li-title">${esc(m.subject)} ${m.is_read ? '' : '<span class="badge badge-red" style="font-size:10px">Baru</span>'}</div>
+                <div class="li-desc">${esc((m.body || '').slice(0, 110))}${(m.body || '').length > 110 ? '…' : ''}</div>
+                <div class="li-meta">${timeAgo(m.created_at)}</div>
+              </div></div>`).join('') : emptyHTML('💬', 'Belum Ada Pesan', 'Pesan dari wali kelas akan tampil di sini.')}
+          </div>
+        </div>
+
+        <div class="grid-2-even" style="margin-top:18px">
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">🗒️</span> Catatan Perkembangan Anak</div>
+            <a class="btn btn-soft btn-sm" href="catatan-siswa.html">Semua</a></div>
+            ${noteR.data && noteR.data.length ? noteR.data.map(n => `
+              <div class="list-item"><div class="li-ico">✍️</div><div class="li-body">
+                <div class="li-title">${esc(catLabel(n.category))}</div>
+                <div class="li-desc">${esc((n.note || '').slice(0, 120))}${(n.note || '').length > 120 ? '…' : ''}</div>
+                <div class="li-meta">${timeAgo(n.created_at)}</div>
+              </div></div>`).join('') : emptyHTML('🗒️', 'Belum Ada Catatan', 'Catatan perkembangan yang dibagikan akan tampil di sini.')}
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">📅</span> Agenda Kelas</div>
+            <a class="btn btn-soft btn-sm" href="jadwal.html">Semua</a></div>
+            ${agendaR.data && agendaR.data.length ? agendaR.data.map(a => `
+              <div class="list-item"><div class="li-ico">📅</div><div class="li-body">
+                <div class="li-title">${esc(a.title)}</div>
+                <div class="li-desc">${fmtDate(a.agenda_date)}${a.start_time ? ' · ' + a.start_time.slice(0,5) : ''}</div>
+              </div></div>`).join('') : emptyHTML('📅', 'Belum Ada Agenda', 'Agenda kelas yang akan datang tampil di sini.')}
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:18px">
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">📝</span> Nilai Dipublikasikan</div>
+            <a class="btn btn-soft btn-sm" href="nilai.html">Lihat Semua</a></div>
+            ${grades.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Komponen</th><th>Mapel</th><th>Nilai</th></tr></thead><tbody>
+              ${grades.map(g => `<tr><td>${esc(g.grade_components.name)}</td><td>${esc(g.grade_components.subject_name || '-')}</td><td><b>${g.score ?? '-'}</b></td></tr>`).join('')}
+            </tbody></table></div>` : emptyHTML('📝', 'Belum Ada Nilai', 'Nilai yang sudah dipublikasikan akan tampil di sini.')}
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ico">🏆</span> Prestasi Anak</div>
+            <a class="btn btn-soft btn-sm" href="administrasi.html">Detail</a></div>
+            ${achR.data && achR.data.length ? achR.data.map(a => `
+              <div class="list-item"><div class="li-ico">🏆</div><div class="li-body">
+                <div class="li-title">${esc(a.title)}</div>
+                <div class="li-desc">Tingkat ${esc(a.level || '-')} · ${fmtDate(a.achievement_date)}</div>
+              </div></div>`).join('') : emptyHTML('🏆', 'Belum Ada Prestasi', 'Prestasi anak Anda yang dicatat wali kelas akan tampil di sini.')}
+          </div>
+        </div>`;
+    }
+
+    function getChildClass() {
+      const c = window.WK.children.find(c => String(c.id) === String(selectedChild));
+      return c ? c.class_id : null;
+    }
+    function statCard(ico, color, val, label) {
+      return `<div class="stat-card"><div class="s-ico ${color}">${ico}</div><div><div class="s-val">${val}</div><div class="s-label">${label}</div></div></div>`;
+    }
+    function catLabel(c) {
+      return { akademik: 'Akademik', sikap: 'Sikap', disiplin: 'Kedisiplinan', partisipasi: 'Partisipasi', sosial: 'Hub. Sosial', prestasi: 'Prestasi', pelanggaran: 'Pelanggaran', pembinaan: 'Pembinaan', khusus: 'Khusus' }[c] || c;
+    }
+  </script>
+</body>
+</html>

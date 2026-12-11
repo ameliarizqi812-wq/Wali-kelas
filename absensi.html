@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Absensi — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Absensi'; window.PAGE_ROLES = ['teacher', 'student', 'parent'];</script>
+  <div id="content"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher', 'student', 'parent'], () => {
+      const role = window.WK.profile.role;
+      if (role === 'teacher') initTeacher();
+      else initViewer();
+    });
+
+    const ATT_LABEL = { H: 'Hadir', S: 'Sakit', I: 'Izin', A: 'Alpa', T: 'Terlambat', D: 'Dispensasi' };
+    const ATT_BADGE = { H: 'badge-green', S: 'badge-orange', I: 'badge-blue', A: 'badge-red', T: 'badge-pink', D: 'badge-gray' };
+    let STUDENTS = [], SESSION_ID = null, TODAY_RECS = {};
+
+    /* ================= MODE WALI KELAS ================= */
+    async function initTeacher() {
+      const el = document.getElementById('content');
+      el.innerHTML = `
+        <div class="page-head"><h2>✅ Absensi Kelas</h2>
+        <p>Catat kehadiran harian siswa, lihat rekap, dan grafik kehadiran kelas Anda.</p></div>
+
+        <div class="tabs no-print">
+          <button class="tab-btn active" data-tab="t1" onclick="switchTab('t1')">🗓️ Absensi Harian</button>
+          <button class="tab-btn" data-tab="t2" onclick="switchTab('t2')">📊 Rekap & Grafik</button>
+        </div>
+
+        <div class="tab-pane active" id="t1">
+          <div class="card">
+            <div class="filter-bar">
+              <div class="f-item"><label>Tanggal Absensi</label><input type="date" id="attDate" class="form-control" value="${todayISO()}"></div>
+              <div class="f-item" style="flex:0 0 auto"><label>&nbsp;</label>
+                <button class="btn btn-primary" id="btnLoadSession">Buka / Buat Sesi</button></div>
+            </div>
+            <div id="sessInfo"></div>
+          </div>
+          <div id="attList"></div>
+        </div>
+
+        <div class="tab-pane" id="t2">
+          <div class="card">
+            <div class="filter-bar">
+              <div class="f-item"><label>Dari</label><input type="date" id="rFrom" class="form-control" value="${monthStartISO()}"></div>
+              <div class="f-item"><label>Sampai</label><input type="date" id="rTo" class="form-control" value="${todayISO()}"></div>
+              <div class="f-item" style="flex:0 0 auto"><label>&nbsp;</label>
+                <button class="btn btn-primary" id="btnRekap">Tampilkan</button></div>
+              <div class="f-item" style="flex:0 0 auto"><label>&nbsp;</label>
+                <button class="btn btn-outline" onclick="exportRekap()">📤 Export CSV</button>
+                <button class="btn btn-outline" onclick="printPage()">🖨️ Cetak</button></div>
+            </div>
+            <div id="rekapBody"></div>
+          </div>
+        </div>`;
+
+      document.getElementById('btnLoadSession').addEventListener('click', loadSession);
+      document.getElementById('btnRekap').addEventListener('click', loadRekap);
+      const { data: st } = await sb().from('students').select('id, full_name, nis, photo_url')
+        .eq('class_id', window.WK.classId).eq('status', 'aktif').order('full_name');
+      STUDENTS = st || [];
+      loadSession();
+      loadRekap();
+    }
+
+    async function loadSession() {
+      const date = document.getElementById('attDate').value;
+      const info = document.getElementById('sessInfo');
+      const list = document.getElementById('attList');
+      if (!date) return;
+      info.innerHTML = loadingHTML();
+      list.innerHTML = '';
+
+      const client = sb();
+      let { data: sess } = await client.from('attendance_sessions').select('id, date, note')
+        .eq('class_id', window.WK.classId).eq('date', date).maybeSingle();
+
+      if (!sess) {
+        const { data: created, error } = await client.from('attendance_sessions')
+          .insert({ class_id: window.WK.classId, date, session_type: 'harian' }).select().single();
+        if (error) { info.innerHTML = ''; toastError(sbError(error)); return; }
+        sess = created;
+        toast('Sesi absensi baru dibuat untuk ' + fmtDate(date) + '.');
+      }
+      SESSION_ID = sess.id;
+
+      const { data: recs } = await client.from('attendance_records').select('*').eq('session_id', SESSION_ID);
+      TODAY_RECS = {};
+      (recs || []).forEach(r => TODAY_RECS[r.student_id] = r);
+
+      const done = Object.keys(TODAY_RECS).length;
+      info.innerHTML = `
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--warm-cream);border:1px solid var(--pale-border);border-radius:14px;padding:13px 16px">
+          <b style="font-size:14px">📌 ${HARI_ID[new Date(date + 'T00:00:00').getDay()]}, ${fmtDate(date)}</b>
+          <span class="badge badge-pink">${done}/${STUDENTS.length} siswa sudah diabsen</span>
+          <span style="flex:1"></span>
+          <button class="btn btn-soft btn-sm" onclick="setAll('H')">✔️ Tandai Semua Hadir</button>
+          <button class="btn btn-primary btn-sm" onclick="simpanAbsensi()">💾 Simpan Absensi</button>
+        </div>`;
+
+      if (!STUDENTS.length) {
+        list.innerHTML = `<div class="card">${emptyHTML('🎓', 'Belum Ada Siswa Aktif', 'Tambahkan siswa dulu di modul Data Siswa.', `<a class="btn btn-primary" href="siswa.html">Ke Data Siswa</a>`)}</div>`;
+        return;
+      }
+
+      list.innerHTML = `
+        <div class="card" style="margin-top:16px">
+          <table class="table" style="min-width:600px">
+            <thead><tr><th>Siswa</th><th>Status</th><th>Keterangan</th></tr></thead>
+            <tbody id="attRows">${STUDENTS.map(s => attRow(s)).join('')}</tbody>
+          </table>
+        </div>`;
+    }
+
+    function attRow(s) {
+      const rec = TODAY_RECS[s.id];
+      const st = rec ? rec.status : 'H';
+      return `<tr>
+        <td><div style="display:flex;align-items:center;gap:10px">
+          <span class="avatar sm">${s.photo_url ? `<img src="${esc(s.photo_url)}">` : esc(initials(s.full_name))}</span>
+          <div><b>${esc(s.full_name)}</b><br><small style="color:var(--muted-mauve)">${esc(s.nis || '')}</small></div></div></td>
+        <td style="white-space:nowrap">${Object.keys(ATT_LABEL).map(k => `
+          <label class="att-opt" style="background:${st === k ? attColor(k) : 'var(--soft-white)'};color:${st === k ? '#fff' : 'var(--muted-mauve)'}">
+            <input type="radio" name="att_${s.id}" value="${k}" ${st === k ? 'checked' : ''} onchange="markRow('${s.id}')">
+            ${ATT_LABEL[k][0]}
+          </label>`).join('')}</td>
+        <td><input type="text" class="form-control" id="note_${s.id}" style="padding:7px 11px;font-size:13px"
+          placeholder="cth: surat dokter" value="${esc(rec ? rec.note || '' : '')}"></td>
+      </tr>`;
+    }
+    function attColor(k) {
+      return { H: '#4CAF7D', S: '#E5A84B', I: '#5B7DB1', A: '#D05656', T: '#C45D7A', D: '#927986' }[k];
+    }
+    function markRow() {
+      // refresh warna baris radio
+      document.querySelectorAll('#attRows tr').forEach(tr => {
+        tr.querySelectorAll('.att-opt').forEach(l => {
+          const inp = l.querySelector('input');
+          l.style.background = inp.checked ? attColor(inp.value) : 'var(--soft-white)';
+          l.style.color = inp.checked ? '#fff' : 'var(--muted-mauve)';
+        });
+      });
+    }
+    function setAll(status) {
+      document.querySelectorAll('#attRows input[type=radio]').forEach(r => { if (r.value === status) r.checked = true; });
+      markRow();
+      toastInfo(`Semua siswa ditandai <b>${ATT_LABEL[status]}</b>. Klik Simpan untuk menyimpan.`);
+    }
+
+    async function simpanAbsensi() {
+      const btns = document.querySelectorAll('#attRows input[type=radio]:checked');
+      const client = sb();
+      const updates = [];
+      STUDENTS.forEach(s => {
+        const sel = document.querySelector(`input[name="att_${s.id}"]:checked`);
+        if (!sel) return;
+        const status = sel.value;
+        const note = (document.getElementById('note_' + s.id).value || '').trim() || null;
+        const existing = TODAY_RECS[s.id];
+        if (existing && existing.status === status && (existing.note || null) === note) return;
+        updates.push(existing
+          ? client.from('attendance_records').update({ status, note }).eq('id', existing.id)
+          : client.from('attendance_records').insert({ session_id: SESSION_ID, student_id: s.id, status, note }));
+      });
+      if (!updates.length) { toastInfo('Tidak ada perubahan untuk disimpan.'); return; }
+      toastInfo('Menyimpan ' + updates.length + ' catatan...');
+      const results = await Promise.allSettled(updates.map(p => p.then(r => { if (r.error) throw r.error; })));
+      const fail = results.filter(r => r.status === 'rejected').length;
+      if (fail) toastError(fail + ' catatan gagal disimpan.');
+      else {
+        toast('Absensi berhasil disimpan.');
+        try { await client.from('activities').insert({ class_id: window.WK.classId, activity_type: 'attendance', description: `Menyimpan absensi tanggal ${fmtDate(document.getElementById('attDate').value)}` }); } catch (e) {}
+      }
+      loadSession();
+    }
+
+    async function loadRekap() {
+      const from = document.getElementById('rFrom').value;
+      const to = document.getElementById('rTo').value;
+      const body = document.getElementById('rekapBody');
+      body.innerHTML = loadingHTML();
+      const client = sb();
+      const { data: sess } = await client.from('attendance_sessions')
+        .select('id, date, attendance_records(status)')
+        .eq('class_id', window.WK.classId).gte('date', from).lte('date', to).order('date');
+      const sessions = sess || [];
+
+      const perStudent = {};
+      STUDENTS.forEach(s => perStudent[s.id] = { name: s.full_name, nis: s.nis, H: 0, S: 0, I: 0, A: 0, T: 0, D: 0 });
+      const perDate = {};
+      sessions.forEach(se => {
+        perDate[se.date] = perDate[se.date] || { H: 0, S: 0, I: 0, A: 0, T: 0, D: 0, tot: 0 };
+        (se.attendance_records || []).forEach(r => {
+          if (perStudent[r.student_id] && perStudent[r.student_id][r.status] !== undefined) perStudent[r.student_id][r.status]++;
+          perDate[se.date][r.status]++; perDate[se.date].tot++;
+        });
+      });
+
+      const dates = Object.keys(perDate).sort();
+      const totalRecs = dates.reduce((s, d) => s + perDate[d].tot, 0);
+      const totalHadir = dates.reduce((s, d) => s + perDate[d].H + perDate[d].D, 0);
+      const overall = totalRecs ? Math.round(totalHadir / totalRecs * 100) : 0;
+
+      body.innerHTML = `
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+          <span class="badge badge-pink">Persentase hadir keseluruhan: <b>&nbsp;${overall}%</b></span>
+          <span class="badge badge-gray">${sessions.length} sesi · ${totalRecs} catatan</span>
+        </div>
+        <div class="card" style="padding:18px;margin-bottom:16px">
+          <div class="card-title" style="font-size:15px"><span class="ico">📈</span> Tren Kehadiran per Tanggal</div>
+          ${chartCard('chartRekap', 230)}
+        </div>
+        ${dates.length ? `
+        <div class="table-wrap"><table class="table" style="min-width:760px">
+          <thead><tr><th>Siswa</th><th>Hadir</th><th>Sakit</th><th>Izin</th><th>Alpa</th><th>Terlambat</th><th>Dispensasi</th><th>% Hadir</th></tr></thead>
+          <tbody>
+          ${STUDENTS.map(s => {
+            const r = perStudent[s.id];
+            const t = r.H + r.S + r.I + r.A + r.T + r.D;
+            const p = t ? Math.round((r.H + r.D) / t * 100) : 0;
+            const col = p >= 90 ? 'var(--success)' : p >= 75 ? 'var(--warning)' : 'var(--danger)';
+            return `<tr>
+              <td><b>${esc(r.name)}</b><br><small style="color:var(--muted-mauve)">${esc(r.nis || '')}</small></td>
+              <td>${r.H}</td><td>${r.S}</td><td>${r.I}</td><td>${r.A}</td><td>${r.T}</td><td>${r.D}</td>
+              <td><b style="color:${col}">${p}%</b>
+                <div class="progress ${p >= 90 ? 'green' : p < 75 ? 'red' : ''}" style="width:70px"><div class="p-bar" style="width:${p}%"></div></div></td>
+            </tr>`;
+          }).join('')}
+          </tbody></table></div>` : emptyHTML('📊', 'Belum Ada Data', 'Belum ada sesi absensi pada rentang tanggal ini. Absen dulu di tab Harian.')}`;
+      window._rekapData = { perStudent, dates, perDate, STUDENTS, from, to };
+
+      if (dates.length) makeChart('chartRekap', {
+        type: 'bar',
+        data: {
+          labels: dates.map(d => fmtDateShort(d)),
+          datasets: [
+            { label: 'Hadir', data: dates.map(d => perDate[d].H), backgroundColor: '#4CAF7D', stack: 's', borderRadius: 4 },
+            { label: 'Terlambat', data: dates.map(d => perDate[d].T), backgroundColor: '#C45D7A', stack: 's', borderRadius: 4 },
+            { label: 'Sakit', data: dates.map(d => perDate[d].S), backgroundColor: '#E5A84B', stack: 's', borderRadius: 4 },
+            { label: 'Izin', data: dates.map(d => perDate[d].I), backgroundColor: '#5B7DB1', stack: 's', borderRadius: 4 },
+            { label: 'Alpa', data: dates.map(d => perDate[d].A), backgroundColor: '#D05656', stack: 's', borderRadius: 4 }
+          ]
+        },
+        options: { scales: { x: { stacked: true }, y: { stacked: true } }, plugins: { legend: { position: 'bottom' } } }
+      });
+    }
+
+    function exportRekap() {
+      const d = window._rekapData;
+      if (!d || !d.dates.length) { toastInfo('Tidak ada data rekap.'); return; }
+      const rows = [['NIS', 'Nama', 'Hadir', 'Sakit', 'Izin', 'Alpa', 'Terlambat', 'Dispensasi', '% Hadir']];
+      d.STUDENTS.forEach(s => {
+        const r = d.perStudent[s.id];
+        const t = r.H + r.S + r.I + r.A + r.T + r.D;
+        rows.push([r.nis, r.name, r.H, r.S, r.I, r.A, r.T, r.D, t ? Math.round((r.H + r.D) / t * 100) + '%' : '0%']);
+      });
+      exportCSV(`rekap-kehadiran-${d.from}_${d.to}.csv`, rows);
+    }
+
+    /* ================= MODE SISWA / ORANG TUA ================= */
+    async function initViewer() {
+      const role = window.WK.profile.role;
+      let targetId, targetName;
+      if (role === 'student') { targetId = window.WK.studentId; targetName = window.WK.profile.full_name; }
+      else {
+        const kids = window.WK.children;
+        if (!kids.length) {
+          document.getElementById('content').innerHTML = `<div class="card">${emptyHTML('🔗', 'Belum Ada Anak Terhubung', 'Akun Anda belum dikaitkan dengan siswa mana pun.')}</div>`;
+          return;
+        }
+        try { targetId = sessionStorage.getItem('wk_child'); } catch (e) {}
+        if (!kids.find(c => String(c.id) === String(targetId))) targetId = kids[0].id;
+        const kid = kids.find(c => c.id === targetId);
+        targetName = kid.name;
+        document.getElementById('content').innerHTML = `
+          <div class="page-head"><h2>✅ Kehadiran</h2><p>Riwayat kehadiran ${role === 'parent' ? 'anak Anda' : 'Anda'}.</p></div>
+          ${kids.length > 1 ? `<div class="card" style="margin-bottom:16px"><select class="form-control" style="max-width:320px" onchange="viewerReload(this.value)">
+            ${kids.map(c => `<option value="${c.id}" ${c.id === targetId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}
+          <div id="viewerBody"></div>`;
+      }
+      if (role === 'student') {
+        document.getElementById('content').innerHTML = `
+          <div class="page-head"><h2>✅ Kehadiran Saya</h2><p>Riwayat kehadiran pribadi Anda.</p></div>
+          <div id="viewerBody"></div>`;
+      }
+      loadViewer(targetId, targetName);
+    }
+
+    window.viewerReload = function (id) {
+      try { sessionStorage.setItem('wk_child', id); } catch (e) {}
+      const kid = window.WK.children.find(c => c.id === id);
+      loadViewer(id, kid ? kid.name : '');
+    };
+
+    async function loadViewer(studentId, name) {
+      const body = document.getElementById('viewerBody');
+      if (!body) return;
+      body.innerHTML = loadingHTML();
+      const client = sb();
+      const { data: recs } = await client.from('attendance_records')
+        .select('status, note, attendance_sessions(date)')
+        .eq('student_id', studentId).order('attendance_sessions.date', { ascending: false }).limit(90);
+      const list = (recs || []).filter(r => r.attendance_sessions);
+
+      const stats = { H: 0, S: 0, I: 0, A: 0, T: 0, D: 0 };
+      list.forEach(r => { if (stats[r.status] !== undefined) stats[r.status]++; });
+      const tot = stats.H + stats.S + stats.I + stats.A + stats.T + stats.D;
+      const pct = tot ? Math.round((stats.H + stats.D) / tot * 100) : 0;
+
+      // 14 hari terakhir untuk grafik
+      const recent = list.slice(0, 14).reverse();
+
+      body.innerHTML = `
+        <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+          ${statCard('📈', 'green', pct + '%', 'Persentase Hadir')}
+          ${statCard('✅', 'green', stats.H, 'Hadir')}
+          ${statCard('⏰', 'pink', stats.T, 'Terlambat')}
+          ${statCard('🤒', 'orange', stats.S, 'Sakit')}
+          ${statCard('📄', 'blue', stats.I, 'Izin')}
+          ${statCard('❌', 'red', stats.A, 'Alpa')}
+        </div>
+        ${recent.length ? `<div class="card" style="margin-bottom:16px">
+          <div class="card-title"><span class="ico">📊</span> 14 Catatan Terakhir</div>
+          ${chartCard('chartViewer', 200)}
+        </div>` : ''}
+        <div class="card">
+          <div class="card-head"><div class="card-title"><span class="ico">📋</span> Riwayat Kehadiran${name ? ' — ' + esc(name) : ''}</div>
+          <button class="btn btn-outline btn-sm" onclick="printPage()">🖨️ Cetak</button></div>
+          ${list.length ? `<div class="table-wrap"><table class="table">
+            <thead><tr><th>Tanggal</th><th>Status</th><th>Keterangan</th></tr></thead>
+            <tbody>${list.map(r => `<tr>
+              <td>${HARI_ID[new Date(r.attendance_sessions.date + 'T00:00:00').getDay()].slice(0, 3)}, ${fmtDate(r.attendance_sessions.date)}</td>
+              <td><span class="badge ${ATT_BADGE[r.status]}">${ATT_LABEL[r.status]}</span></td>
+              <td>${esc(r.note || '-')}</td></tr>`).join('')}</tbody></table></div>`
+          : emptyHTML('✅', 'Belum Ada Riwayat', 'Belum ada catatan kehadiran untuk Anda.')}
+        </div>`;
+
+      if (recent.length) makeChart('chartViewer', {
+        type: 'line',
+        data: {
+          labels: recent.map(r => fmtDateShort(r.attendance_sessions.date)),
+          datasets: [{
+            data: recent.map(r => ({ H: 100, S: 50, I: 50, A: 0, T: 70, D: 90 }[r.status] ?? 0)),
+            borderColor: '#C45D7A', backgroundColor: 'rgba(232,161,177,.25)', fill: true,
+            tension: .3, pointRadius: 4, pointBackgroundColor: '#C45D7A', spanGaps: true
+          }]
+        },
+        options: { plugins: { legend: { display: false } }, scales: { y: { max: 100, ticks: { callback: v => v + '%' } } } }
+      });
+    }
+
+    function statCard(ico, color, val, label) {
+      return `<div class="stat-card"><div class="s-ico ${color}">${ico}</div><div><div class="s-val">${val}</div><div class="s-label">${label}</div></div></div>`;
+    }
+    function monthStartISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+    }
+    function switchTab(id) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === id));
+    }
+  </script>
+  <style>
+    .att-opt {
+      display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+      padding: 4px 9px; border-radius: 9px; font-size: 12px; font-weight: 800;
+      border: 1.5px solid var(--pale-border); transition: all .15s; margin-right: 3px;
+    }
+    .att-opt input { accent-color: var(--deep-rose); margin: 0; }
+  </style>
+</body>
+</html>

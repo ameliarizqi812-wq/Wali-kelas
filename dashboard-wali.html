@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard Wali Kelas — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Dashboard'; window.PAGE_ROLES = ['teacher'];</script>
+  <div id="content"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher'], initDashboard);
+
+    async function initDashboard() {
+      const el = document.getElementById('content');
+      const { classId, className, profile } = window.WK;
+
+      if (!classId) {
+        el.innerHTML = `
+          <div class="page-head"><h2>${greeting()}, ${esc(profile.full_name.split(' ')[0])} 👩‍🏫</h2><p>Anda belum memiliki kelas. Buat kelas Anda terlebih dahulu di halaman profil.</p></div>
+          <div class="card">${emptyHTML('🏫', 'Belum Ada Kelas', 'Buat profil kelas Anda terlebih dahulu untuk mulai menggunakan fitur WALKELAS.', `<a class="btn btn-primary" href="profil.html">Buat Kelas Sekarang</a>`)}</div>`;
+        return;
+      }
+
+      el.innerHTML = `
+        <div class="page-head">
+          <h2>${greeting()}, ${esc(profile.full_name.split(' ')[0])} 👩‍🏫</h2>
+          <p>Ringkasan kelas <b>${esc(className)}</b> — ${fmtDate(new Date().toISOString())}</p>
+        </div>
+        <div id="dashBody">${skeletonRows(6)}</div>`;
+
+      const client = sb();
+      const today = todayISO();
+
+      // Ambil seluruh data paralel
+      const [studentsR, todaySess, monthAtt, annR, agendaR, actR, notesR] = await Promise.all([
+        client.from('students').select('id, gender, status').eq('class_id', classId),
+        client.from('attendance_sessions').select('id, date').eq('class_id', classId).eq('date', today).limit(1),
+        client.from('attendance_records').select('status').eq('attendance_sessions.class_id', classId).gte('attendance_sessions.date', monthStartISO()),
+        client.from('announcements').select('id, title, body, created_at, is_pinned').eq('class_id', classId).order('created_at', { ascending: false }).limit(4),
+        client.from('class_agendas').select('id, title, agenda_date, start_time, type').eq('class_id', classId).gte('agenda_date', today).order('agenda_date', { ascending: true }).limit(4),
+        client.from('activities').select('id, activity_type, description, created_at').eq('class_id', classId).order('created_at', { ascending: false }).limit(6),
+        client.from('student_notes').select('id, students(full_name), category, note, created_at').eq('class_id', classId).order('created_at', { ascending: false }).limit(4)
+      ]);
+
+      const students = studentsR.data || [];
+      const total = students.length;
+      const male = students.filter(s => s.gender === 'L').length;
+      const female = students.filter(s => s.gender === 'P').length;
+      const active = students.filter(s => s.status === 'aktif').length;
+
+      // Absensi hari ini
+      let todayStats = null;
+      let sessId = null;
+      if (todaySess.data && todaySess.data.length) {
+        sessId = todaySess.data[0].id;
+        const { data: tr } = await client.from('attendance_records').select('status').eq('session_id', sessId);
+        const recs = tr || [];
+        todayStats = countAtt(recs);
+      }
+
+      // Rekap 14 hari untuk grafik
+      const { data: sess14 } = await client.from('attendance_sessions')
+        .select('id, date, attendance_records(status)').eq('class_id', classId)
+        .gte('date', daysAgoISO(13)).order('date', { ascending: true });
+      const sessions = sess14 || [];
+
+      const attByDate = {};
+      sessions.forEach(s => {
+        if (!attByDate[s.date]) attByDate[s.date] = { H: 0, S: 0, I: 0, A: 0, T: 0, D: 0 };
+        (s.attendance_records || []).forEach(r => { if (attByDate[s.date][r.status] !== undefined) attByDate[s.date][r.status]++; });
+      });
+      const dates = Object.keys(attByDate).sort();
+      const pctByDate = dates.map(d => {
+        const a = attByDate[d];
+        const tot = a.H + a.S + a.I + a.A + a.T + a.D;
+        return tot ? Math.round(((a.H + a.D) / tot) * 100) : null;
+      });
+
+      const monthRecs = (monthAtt.data || []);
+      const monthStats = countAtt(monthRecs);
+      const monthTotal = monthStats.H + monthStats.S + monthStats.I + monthStats.A + monthStats.T + monthStats.D;
+      const monthPct = monthTotal ? Math.round(((monthStats.H + monthStats.D) / monthTotal) * 100) : 0;
+
+      // catatan terbaru (ringkas)
+      const notes = notesR.data || [];
+
+      const todayPct = todayStats ? pctOf(todayStats) : null;
+
+      document.getElementById('dashBody').innerHTML = `
+        <div class="stat-grid">
+          ${statCard('👥', 'rose', total, 'Total Siswa')}
+          ${statCard('👦', 'blue', male, 'Siswa Laki-laki')}
+          ${statCard('👧', 'pink', female, 'Siswa Perempuan')}
+          ${statCard('📈', 'green', todayPct === null ? '–' : todayPct + '%', 'Kehadiran Hari Ini')}
+        </div>
+
+        <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+          ${statCard('✅', 'green', todayStats ? todayStats.H : '–', 'Hadir')}
+          ${statCard('🤒', 'orange', todayStats ? todayStats.S : '–', 'Sakit')}
+          ${statCard('📄', 'blue', todayStats ? todayStats.I : '–', 'Izin')}
+          ${statCard('❌', 'red', todayStats ? todayStats.A : '–', 'Alpa')}
+          ${statCard('⏰', 'pink', todayStats ? todayStats.T : '–', 'Terlambat')}
+          ${statCard('🎫', 'rose', todayStats ? todayStats.D : '–', 'Dispensasi')}
+        </div>
+
+        ${!todayStats ? `
+        <div class="card" style="margin-bottom:18px;background:var(--warm-cream);border:1px solid var(--pale-border)">
+          <b style="font-size:14px">📌 Absensi hari ini belum dibuat.</b>
+          <a class="btn btn-primary btn-sm" style="margin-left:10px" href="absensi.html">Buka Absensi</a>
+        </div>` : ''}
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <div><div class="card-title"><span class="ico">📊</span> Grafik Kehadiran (14 Hari Terakhir)</div>
+              <div class="card-sub">Persentase siswa hadir per tanggal sesi absensi</div></div>
+              <span class="badge badge-pink">Bulan ini: ${monthPct}% hadir</span>
+            </div>
+            ${chartCard('chartAtt', 260)}
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="ico">📋</span> Agenda Terdekat</div>
+            <div class="card-sub">Kegiatan kelas yang akan datang</div>
+            <div id="agendaList">${agendaR.data && agendaR.data.length ? agendaR.data.map(a => `
+              <div class="list-item">
+                <div class="li-ico">${agendaIco(a.type)}</div>
+                <div class="li-body">
+                  <div class="li-title">${esc(a.title)}</div>
+                  <div class="li-desc">${fmtDate(a.agenda_date)}${a.start_time ? ' · ' + a.start_time.slice(0, 5) : ''}</div>
+                </div>
+              </div>`).join('') : emptyHTML('📅', 'Belum Ada Agenda', 'Agenda kelas yang akan datang akan tampil di sini.', `<a class="btn btn-soft btn-sm" href="jadwal.html">Tambah Agenda</a>`)}</div>
+          </div>
+        </div>
+
+        <div class="grid-2-even" style="margin-top:18px">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="ico">📢</span> Pengumuman Terbaru</div>
+              <a class="btn btn-soft btn-sm" href="pengumuman.html">Kelola</a>
+            </div>
+            ${annR.data && annR.data.length ? annR.data.map(a => `
+              <div class="list-item">
+                <div class="li-ico">📣</div>
+                <div class="li-body">
+                  <div class="li-title">${a.is_pinned ? '📌 ' : ''}${esc(a.title)}</div>
+                  <div class="li-desc">${esc((a.body || '').slice(0, 110))}${(a.body || '').length > 110 ? '…' : ''}</div>
+                  <div class="li-meta">${timeAgo(a.created_at)}</div>
+                </div>
+              </div>`).join('') : emptyHTML('📢', 'Belum Ada Pengumuman', 'Buat pengumuman pertama untuk kelas Anda.', `<a class="btn btn-soft btn-sm" href="pengumuman.html">Buat Pengumuman</a>`)}
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="ico">🗒️</span> Catatan Terbaru</div>
+              <a class="btn btn-soft btn-sm" href="catatan-siswa.html">Buka</a>
+            </div>
+            ${notes.length ? notes.map(n => `
+              <div class="list-item">
+                <div class="li-ico">✍️</div>
+                <div class="li-body">
+                  <div class="li-title">${esc(n.students ? n.students.full_name : '-')}</div>
+                  <div class="li-desc">${esc((n.note || '').slice(0, 110))}${(n.note || '').length > 110 ? '…' : ''}</div>
+                  <div class="li-meta">${esc(catLabel(n.category))} · ${timeAgo(n.created_at)}</div>
+                </div>
+              </div>`).join('') : emptyHTML('🗒️', 'Belum Ada Catatan', 'Catatan perkembangan siswa akan tampil di sini.', `<a class="btn btn-soft btn-sm" href="catatan-siswa.html">Tulis Catatan</a>`)}
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:18px">
+          <div class="card-title"><span class="ico">🕘</span> Aktivitas Terbaru</div>
+          <div class="card-sub">Riwayat perubahan data kelas Anda</div>
+          ${actR.data && actR.data.length ? actR.data.map(a => `
+            <div class="list-item">
+              <div class="li-ico">⚡</div>
+              <div class="li-body">
+                <div class="li-title">${esc(a.description)}</div>
+                <div class="li-meta">${timeAgo(a.created_at)}</div>
+              </div>
+            </div>`).join('') : emptyHTML('🕘', 'Belum Ada Aktivitas', 'Aktivitas pengelolaan kelas akan tercatat di sini.')}
+        </div>`;
+
+      // Grafik garis persentase hadir
+      makeChart('chartAtt', {
+        type: 'line',
+        data: {
+          labels: dates.map(d => fmtDateShort(d)),
+          datasets: [{
+            label: '% Hadir',
+            data: pctByDate,
+            borderColor: '#C45D7A',
+            backgroundColor: 'rgba(232, 161, 177, .25)',
+            fill: true, tension: .35,
+            pointBackgroundColor: '#C45D7A', pointRadius: 4, spanGaps: true
+          }]
+        },
+        options: { scales: { y: { max: 100, ticks: { callback: v => v + '%' } } } }
+      });
+    }
+
+    /* ---------- helper ---------- */
+    function statCard(ico, color, val, label) {
+      return `<div class="stat-card"><div class="s-ico ${color}">${ico}</div><div><div class="s-val">${val}</div><div class="s-label">${label}</div></div></div>`;
+    }
+    function countAtt(recs) {
+      const s = { H: 0, S: 0, I: 0, A: 0, T: 0, D: 0 };
+      recs.forEach(r => { if (s[r.status] !== undefined) s[r.status]++; });
+      return s;
+    }
+    function pctOf(s) {
+      const tot = s.H + s.S + s.I + s.A + s.T + s.D;
+      return tot ? Math.round(((s.H + s.D) / tot) * 100) : 0;
+    }
+    function monthStartISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+    }
+    function daysAgoISO(n) {
+      const d = new Date();
+      d.setDate(d.getDate() - n);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function agendaIco(t) {
+      return { ujian: '📝', meeting: '🤝', kegiatan: '🎪', ekstrakurikuler: '🏃' }[t] || '📅';
+    }
+    function catLabel(c) {
+      return { akademik: 'Akademik', sikap: 'Sikap', disiplin: 'Kedisiplinan', partisipasi: 'Partisipasi', sosial: 'Hub. Sosial', prestasi: 'Prestasi', pelanggaran: 'Pelanggaran', pembinaan: 'Pembinaan', khusus: 'Khusus' }[c] || c;
+    }
+  </script>
+</body>
+</html>

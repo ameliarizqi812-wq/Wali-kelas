@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administrasi Kelas — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Administrasi Kelas'; window.PAGE_ROLES = ['teacher', 'student', 'parent'];</script>
+  <div id="content"></div>
+
+  <!-- Modal generik untuk form admin -->
+  <div class="modal-overlay" id="modalAdmin">
+    <div class="modal">
+      <div class="modal-head"><h3 id="admTitle">Form</h3><button class="btn-icon" onclick="closeModal('modalAdmin')">✕</button></div>
+      <div class="modal-body" id="admBody"></div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalAdmin')">Batal</button>
+        <button class="btn btn-primary" id="btnAdmSave">💾 Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher', 'student', 'parent'], init);
+    let STUDENTS = [], ADM_CTX = null;
+
+    function myClassId() {
+      const role = window.WK.profile.role;
+      if (role !== 'parent') return window.WK.classId;
+      try {
+        const kid = window.WK.children.find(c => String(c.id) === String(sessionStorage.getItem('wk_child')));
+        if (kid) return kid.class_id;
+      } catch (e) {}
+      return window.WK.children.length ? window.WK.children[0].class_id : null;
+    }
+    function myStudentId() {
+      const role = window.WK.profile.role;
+      if (role === 'student') return window.WK.studentId;
+      try {
+        const kid = window.WK.children.find(c => String(c.id) === String(sessionStorage.getItem('wk_child')));
+        if (kid) return kid.id;
+      } catch (e) {}
+      return window.WK.children.length ? window.WK.children[0].id : null;
+    }
+
+    const TABS = [
+      { id: 'pengurus', ico: '🧑‍💼', label: 'Pengurus Kelas' },
+      { id: 'prestasi', ico: '🏆', label: 'Prestasi' },
+      { id: 'pelanggaran', ico: '⚠️', label: 'Pelanggaran' },
+      { id: 'inventaris', ico: '🪑', label: 'Inventaris' },
+      { id: 'mutasi', ico: '🔁', label: 'Perpindahan Siswa' },
+      { id: 'arsip', ico: '🗂️', label: 'Arsip Surat & Dokumen' },
+      { id: 'kontak', ico: '📇', label: 'Daftar Kontak' },
+      { id: 'bukuk', ico: '📖', label: 'Buku Induk' }
+    ];
+
+    async function init() {
+      const isTeacher = window.WK.profile.role === 'teacher';
+      const cid = myClassId();
+      if (!cid) { document.getElementById('content').innerHTML = `<div class="card">${emptyHTML('🔗', 'Kelas Tidak Ditemukan', 'Akun belum terhubung kelas.')}</div>`; return; }
+
+      const { data: st } = await sb().from('students').select('id, full_name, nis').eq('class_id', cid).order('full_name');
+      STUDENTS = st || [];
+
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>🗂️ Administrasi Kelas</h2>
+        <p>Pengurus, prestasi, pelanggaran, inventaris, mutasi siswa, arsip surat, daftar kontak, dan buku induk.</p></div>
+        <div class="tabs">${TABS.map((t, i) => `<button class="tab-btn${i === 0 ? ' active' : ''}" data-tab="tab-${t.id}" onclick="switchTab('tab-${t.id}')">${t.ico} ${t.label}</button>`).join('')}</div>
+        ${TABS.map((t, i) => `<div class="tab-pane${i === 0 ? ' active' : ''}" id="tab-${t.id}"><div id="wrap-${t.id}">${skeletonRows(2)}</div></div>`).join('')}`;
+
+      loadPengurus(cid); loadPrestasi(cid); loadPelanggaran(cid); loadInventaris(cid);
+      loadMutasi(cid); loadArsip(cid); loadKontak(cid); loadBukuInduk(cid);
+    }
+
+    function switchTab(id) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === id));
+    }
+
+    /* ============ PENGURUS KELAS ============ */
+    async function loadPengurus(cid) {
+      const w = document.getElementById('wrap-pengurus');
+      const { data } = await sb().from('class_officers').select('*').eq('class_id', cid).order('position_order');
+      const list = data || [];
+      const isTeacher = window.WK.profile.role === 'teacher';
+      w.innerHTML = `
+        <div class="card">
+          <div class="card-head"><div class="card-sub" style="margin:0">Struktur organisasi & pengurus kelas</div>
+          ${isTeacher ? '<button class="btn btn-primary btn-sm" onclick="formPengurus()">➕ Tambah Pengurus</button>' : ''}</div>
+          ${list.length ? `<div class="table-wrap"><table class="table" style="min-width:560px">
+            <thead><tr><th>Jabatan</th><th>Nama</th>${isTeacher ? '<th style="text-align:right">Aksi</th>' : ''}</tr></thead>
+            <tbody>${list.map(o => `<tr><td><b>${esc(o.position)}</b></td><td>${esc(o.student_name)}</td>
+              ${isTeacher ? `<td style="text-align:right"><button class="btn-icon danger" onclick="delRow('class_officers','${o.id}','pengurus')">🗑️</button></td>` : ''}</tr>`).join('')}</tbody>
+          </table></div>` : emptyHTML('🧑‍💼', 'Belum Ada Pengurus', isTeacher ? 'Tambahkan struktur pengurus kelas.' : 'Wali kelas belum mengatur pengurus kelas.')}
+        </div>`;
+    }
+
+    function formPengurus() {
+      ADM_CTX = { table: 'class_officers', cid: myClassId(), cb: loadPengurus };
+      document.getElementById('admTitle').textContent = 'Tambah Pengurus Kelas';
+      document.getElementById('admBody').innerHTML = `
+        <div class="form-group"><label>Jabatan <span class="req">*</span></label>
+          <select id="af_position" class="form-control">
+            <option>Ketua Kelas</option><option>Wakil Ketua</option><option>Sekretaris</option>
+            <option>Bendahara</option><option>Koordinator Keagamaan</option><option>Koordinator Olahraga</option>
+          </select></div>
+        <div class="form-group"><label>Nama Siswa <span class="req">*</span></label>
+          <select id="af_name" class="form-control">${STUDENTS.map(s => `<option>${esc(s.full_name)}</option>`).join('')}</select></div>`;
+      openModal('modalAdmin');
+    }
+
+    /* ============ PRESTASI ============ */
+    async function loadPrestasi(cid) {
+      const w = document.getElementById('wrap-prestasi');
+      const sid = myStudentId();
+      const isTeacher = window.WK.profile.role === 'teacher';
+      const q = sb().from('achievements').select('*, students(full_name)').eq('class_id', cid).order('achievement_date', { ascending: false });
+      const { data } = isTeacher || window.WK.profile.role === 'parent' ? await q : await sb().from('achievements').select('*, students(full_name)').eq('student_id', sid).order('achievement_date', { ascending: false });
+      const list = (data || []).filter(x => isTeacher || window.WK.profile.role === 'parent' || x.student_id === sid);
+      w.innerHTML = `
+        <div class="card">
+          <div class="card-head"><div class="card-sub" style="margin:0">Daftar prestasi siswa ${window.WK.profile.role === 'student' ? '(prestasi Anda)' : ''}</div>
+          ${isTeacher ? '<button class="btn btn-primary btn-sm" onclick="formPrestasi()">➕ Tambah Prestasi</button>' : ''}</div>
+          ${list.length ? `<div class="table-wrap"><table class="table" style="min-width:640px">
+            <thead><tr><th>Siswa</th><th>Prestasi</th><th>Tingkat</th><th>Tanggal</th>${isTeacher ? '<th style="text-align:right">Aksi</th>' : ''}</tr></thead>
+            <tbody>${list.map(a => `<tr>
+              <td>${esc(a.students ? a.students.full_name : '-')}</td>
+              <td><b>${esc(a.title)}</b>${a.description ? `<br><small style="color:var(--muted-mauve)">${esc(a.description)}</small>` : ''}</td>
+              <td><span class="badge badge-pink">${esc(a.level || '-')}</span></td>
+              <td>${fmtDate(a.achievement_date)}</td>
+              ${isTeacher ? `<td style="text-align:right"><button class="btn-icon danger" onclick="delRow('achievements','${a.id}','prestasi')">🗑️</button></td>` : ''}</tr>`).join('')}</tbody>
+          </table></div>` : emptyHTML('🏆', 'Belum Ada Prestasi', isTeacher ? 'Catat prestasi siswa Anda.' : 'Belum ada prestasi yang dicatat.')}
+        </div>`;
+    }
+
+    function formPrestasi() {
+      ADM_CTX = { table: 'achievements', cid: myClassId(), cb: loadPrestasi };
+      document.getElementById('admTitle').textContent = 'Tambah Prestasi';
+      document.getElementById('admBody').innerHTML = `
+        <div class="form-group"><label>Siswa <span class="req">*</span></label>
+          <select id="af_student" class="form-control">${STUDENTS.map(s => `<option value="${s.id}">${esc(s.full_name)}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Nama Prestasi <span class="req">*</span></label>
+          <input type="text" id="af_title" class="form-control" placeholder="cth: Juara 1 Lomba Cerdas Cermat"></div>
+        <div class="form-row">
+          <div class="form-group"><label>Tingkat</label>
+            <select id="af_level" class="form-control"><option>Kelas</option><option>Sekolah</option><option>Kecamatan</option><option>Kabupaten</option><option>Provinsi</option><option>Nasional</option></select></div>
+          <div class="form-group"><label>Tanggal</label><input type="date" id="af_date" class="form-control" value="${todayISO()}"></div>
+        </div>
+        <div class="form-group"><label>Keterangan</label><input type="text" id="af_desc" class="form-control" placeholder="Deskripsi singkat"></div>`;
+      openModal('modalAdmin');
+    }
+
+    /* ============ PELANGGARAN ============ */
+    async function loadPelanggaran(cid) {
+      const w = document.getElementById('wrap-pelanggaran');
+      const isTeacher = window.WK.profile.role === 'teacher';
+      const { data } = await sb().from('violations').select('*, students(full_name)').eq('class_id', cid).order('violation_date', { ascending: false });
+      const list = data || [];
+      w.innerHTML = `
+        <div class="card">
+          <div class="card-head"><div class="card-sub" style="margin:0">${isTeacher ? 'Catatan pelanggaran & tindak lanjut pembinaan' : 'Pelanggaran yang tercatat'}</div>
+          ${isTeacher ? '<button class="btn btn-primary btn-sm" onclick="formPelanggaran()">➕ Tambah Pelanggaran</button>' : ''}</div>
+          ${list.length ? `<div class="table-wrap"><table class="table" style="min-width:680px">
+            <thead><tr><th>Siswa</th><th>Jenis</th><th>Tanggal</th><th>Tindak Lanjut</th>${isTeacher ? '<th style="text-align:right">Aksi</th>' : ''}</tr></thead>
+            <tbody>${list.map(v => `<tr>
+              <td>${esc(v.students ? v.students.full_name : '-')}</td>
+              <td><b>${esc(v.type)}</b>${v.description ? `<br><small style="color:var(--muted-mauve)">${esc(v.description)}</small>` : ''}</td>
+              <td>${fmtDate(v.violation_date)}</td>
+              <td>${v.follow_up ? `<span class="badge badge-orange">${esc(v.follow_up)}</span>` : '<span class="badge badge-gray">-</span>'}</td>
+              ${isTeacher ? `<td style="text-align:right"><button class="btn-icon danger" onclick="delRow('violations','${v.id}','pelanggaran')">🗑️</button></td>` : ''}</tr>`).join('')}</tbody>
+          </table></div>` : emptyHTML('⚠️', 'Tidak Ada Pelanggaran', isTeacher ? 'Alhamdulillah, belum ada pelanggaran tercatat.' : 'Belum ada pelanggaran tercatat.')}
+        </div>`;
+    }
+
+    function formPelanggaran() {
+      ADM_CTX = { table: 'violations', cid: myClassId(), cb: loadPelanggaran };
+      document.getElementById('admTitle').textContent = 'Tambah Pelanggaran';
+      document.getElementById('admBody').innerHTML = `
+        <div class="form-group"><label>Siswa <span class="req">*</span></label>
+          <select id="af_student" class="form-control">${STUDENTS.map(s => `<option value="${s.id}">${esc(s.full_name)}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Jenis Pelanggaran <span class="req">*</span></label>
+          <input type="text" id="af_title" class="form-control" placeholder="cth: Terlambat berulang"></div>
+        <div class="form-row">
+          <div class="form-group"><label>Tanggal</label><input type="date" id="af_date" class="form-control" value="${todayISO()}"></div>
+          <div class="form-group"><label>Tindak Lanjut</label>
+            <select id="af_level" class="form-control"><option value="">-</option><option>Bimbingan wali kelas</option><option>Panggilan orang tua</option><option>Pembinaan BK</option></select></div>
+        </div>
+        <div class="form-group"><label>Keterangan</label><textarea id="af_desc" class="form-control" style="min-height:55px"></textarea></div>`;
+      openModal('modalAdmin');
+    }
+
+    /* ============ INVENTARIS ============ */
+    async function loadInventaris(cid) {
+      const w = document.getElementById('wrap-inventaris');
+      const isTeacher = window.WK.profile.role === 'teacher';
+      const { data } = await sb().from('class_inventory').select('*').eq('class_id', cid).order('item_name');
+      const list = data || [];
+      w.innerHTML = `
+        <div class="card">
+          <div class="card-head"><div class="card-sub" style="margin:0">Inventaris sarana prasarana kelas</div>
+          ${isTeacher ? '<button class="btn btn-primary btn-sm" onclick="formInventaris()">➕ Tambah Inventaris</button>' : ''}</div>
+          ${list.length ? `<div class="table-wrap"><table class="table" style="min-width:600px">
+            <thead><tr><th>Barang</th><th>Jumlah</th><th>Kondisi</th><th>Keterangan</th>${isTeacher ? '<th style="text-align:right">Aksi</th>' : ''}</tr></thead>
+            <tbody>${list.map(i => `<tr>
+              <td><b>${esc(i.item_name)}</b></td><td>${i.quantity}</td>
+              <td><span class="badge ${i.condition === 'baik' ? 'badge-green' : i.condition === 'rusak' ? 'badge-red' : 'badge-orange'}">${esc(i.condition || '-')}</span></td>
+              <td>${esc(i.notes || '-')}</td>
+              ${isTeacher ? `<td style="text-align:right"><button class="btn-icon danger" onclick="delRow('class_inventory','${i.id}','inventaris')">🗑️</button></td>` : ''}</tr>`).join('')}</tbody>
+          </table></div>` : emptyHTML('🪑', 'Belum Ada Inventaris', isTeacher ? 'Catat barang-barang milik kelas.' : 'Belum ada data inventaris.')}
+        </div>`;
+    }
+
+    function formInventaris() {
+      ADM_CTX = { table: 'class_inventory', cid: myClassId(), cb: loadInventaris };
+      document.getElementById('admTitle').textContent = 'Tambah Inventaris';
+      document.getElementById('admBody').innerHTML = `
+        <div class="form-group"><label>Nama Barang <span class="req">*</span></label>
+          <input type="text" id="af_title" class="form-control" placeholder="cth: Kursi kayu"></div>
+        <div class="form-row">
+          <div class="form-group"><label>Jumlah</label><input type="number" id="af_qty" class="form-control" value="1" min="1"></div>
+          <div class="form-group"><label>Kondisi</label>
+            <select id="af_level" class="form-control"><option value="baik">Baik</option><option value="perlu perbaikan">Perlu Perbaikan</option><option value="rusak">Rusak</option></select></div>
+        </div>
+        <div class="form-group"><label>Keterangan</label><input type="text" id="af_desc" class="form-control" placeholder="Lokasi/kepemilikan dsb."></div>`;
+      openModal('modalAdmin');
+    }
+
+    /* ============ MUTASI SISWA ============ */
+    async function loadMutasi(cid) {
+      const w = document.getElementById('wrap-mutasi');
+      const isTeacher = window.WK.profile.role === 'teacher';
+      const { data } = await sb().from('student_transfers').select('*, students(full_name, nis)').eq('class_id', cid).order('transfer_date', { ascending: false });
+      const list = data || [];
+      w.innerHTML = `
+        <div class="card">
+          <div class="card-head"><div class="card-sub" style="margin:0">Catatan perpindahan siswa (masuk/keluar/pindah)</div>
+          ${isTeacher ? '<button class="btn btn-primary btn-sm" onclick="formMutasi()">➕ Tambah Catatan</button>' : ''}</div>
+          ${list.length ? `<div class="table-wrap"><table class="table" style="min-width:640px">
+            <thead><tr><th>Siswa</th><th>Jenis</th><th>Tanggal</th><th>Tujuan/Asal</th><th>Alasan</th>${isTeacher ? '<th style="text-align:right">Aksi</th>' : ''}</tr></thead>
+            <tbody>${list.map(t => `<tr>
+              <td><b>${esc(t.students ? t.students.full_name : '-')}</b><br><small style="color:var(--muted-mauve)">${esc(t.students ? t.students.nis || '' : '')}</small></td>
+              <td><span class="badge ${t.transfer_type === 'masuk' ? 'badge-green' : t.transfer_type === 'keluar' ? 'badge-red' : 'badge-blue'}">${esc(t.transfer_type)}</span></td>
+              <td>${fmtDate(t.transfer_date)}</td>
+              <td>${esc(t.destination || '-')}</td>
+              <td>${esc(t.reason || '-')}</td>
+              ${isTeacher ? `<td style="text-align:right"><button class="btn-icon danger" onclick="delRow('student_transfers','${t.id}','mutasi')">🗑️</button></td>` : ''}</tr>`).join('')}</tbody>
+          </table></div>` : emptyHTML('🔁', 'Belum Ada Catatan Mutasi', isTeacher ? 'Catat siswa yang pindah masuk/keluar.' : 'Belum ada perpindahan siswa.')}
+        </div>`;
+    }
+
+    function formMutasi() {
+      ADM_CTX = { table: 'student_transfers', cid: myClassId(), cb: loadMutasi };
+      document.getElementById('admTitle').textContent = 'Tambah Catatan Perpindahan';
+      document.getElementById('admBody').innerHTML = `
+        <div class="form-group"><label>Siswa <span class="req">*</span></label>
+          <select id="af_student" class="form-control">${STUDENTS.map(s => `<option value="${s.id}">${esc(s.full_name)}</option>`).join('')}</select></div>
+        <div class="form-row">
+          <div class="form-group"><label>Jenis <span class="req">*</span></label>
+            <select id="af_level" class="form-control"><option value="masuk">Masuk</option><option value="keluar">Keluar</option><option value="pindah">Pindah</option></select></div>
+          <div class="form-group"><label>Tanggal</label><input type="date" id="af_date" class="form-control" value="${todayISO()}"></div>
+        </div>
+        <div class="form-group"><label>Sekolah Tujuan/Asal</label><input type="text" id="af_title" class="form-control" placeholder="cth: SMPN 2 ..."></div>
+        <div class="form-group"><label>Alasan</label><textarea id="af_desc" class="form-control" style="min-height:55px"></textarea></div>`;
+      openModal('modalAdmin');
+    }
+
+    /* ============ ARSIP DOKUMEN ============ */
+    async function loadArsip(cid) {
+      const w = document.getElementById('wrap-arsip');
+      const isTeacher = window.WK.profile.role === 'teacher';
+      const { data } = await sb().from('documents').select('*').eq('class_id', cid).order('created_at', { ascending: false });
+      const list = data || [];
+      const ICO = { surat: '✉️', dokumen: '📄', laporan: '📊', lainnya: '🗂️' };
+      w.innerHTML = `
+        <div class="card">
+          <div class="card-head"><div class="card-sub" style="margin:0">Arsip surat & dokumen kelas (tersimpan di Supabase Storage)</div>
+          ${isTeacher ? '<button class="btn btn-primary btn-sm" onclick="formArsip()">➕ Unggah Dokumen</button>' : ''}</div>
+          ${list.length ? list.map(d => `
+            <div class="list-item">
+              <div class="li-ico">${ICO[d.doc_type] || '📄'}</div>
+              <div class="li-body">
+                <div class="li-title">${esc(d.title)} <span class="badge badge-gray">${esc(d.doc_type || 'dokumen')}</span></div>
+                <div class="li-desc">${d.description ? esc(d.description) + ' · ' : ''}${timeAgo(d.created_at)}</div>
+              </div>
+              <a class="btn-icon" href="${esc(d.file_url)}" target="_blank" rel="noopener" title="Buka">👁️</a>
+              ${isTeacher ? `<button class="btn-icon danger" onclick="delRow('documents','${d.id}','arsip')">🗑️</button>` : ''}
+            </div>`).join('')
+          : emptyHTML('🗂️', 'Belum Ada Arsip', isTeacher ? 'Unggah surat atau dokumen penting kelas.' : 'Belum ada arsip dokumen.')}
+        </div>`;
+    }
+
+    function formArsip() {
+      ADM_CTX = { table: 'documents', cid: myClassId(), cb: loadArsip, upload: true };
+      document.getElementById('admTitle').textContent = 'Unggah Dokumen';
+      document.getElementById('admBody').innerHTML = `
+        <div class="form-group"><label>Judul <span class="req">*</span></label>
+          <input type="text" id="af_title" class="form-control" placeholder="cth: Surat Undangan Orang Tua"></div>
+        <div class="form-row">
+          <div class="form-group"><label>Jenis</label>
+            <select id="af_level" class="form-control"><option value="surat">Surat</option><option value="dokumen">Dokumen</option><option value="laporan">Laporan</option><option value="lainnya">Lainnya</option></select></div>
+          <div class="form-group"><label>File <span class="req">*</span></label><input type="file" id="af_file" class="form-control"></div>
+        </div>
+        <div class="form-group"><label>Keterangan</label><input type="text" id="af_desc" class="form-control" placeholder="Opsional"></div>`;
+      openModal('modalAdmin');
+    }
+
+    /* ============ DAFTAR KONTAK ============ */
+    async function loadKontak(cid) {
+      const w = document.getElementById('wrap-kontak');
+      const { data } = await sb().from('students').select('full_name, nis, phone, parent_phone, father_name, mother_name, guardian_name')
+        .eq('class_id', cid).order('full_name');
+      const list = data || [];
+      w.innerHTML = `
+        <div class="card">
+          <div class="card-head"><div class="card-sub" style="margin:0">Daftar kontak siswa & orang tua ${window.WK.profile.role === 'teacher' ? '' : '(pantasan ditampilkan)'}</div>
+          <button class="btn btn-outline btn-sm" onclick="printPage()">🖨️ Cetak</button></div>
+          ${list.length ? `<div class="table-wrap"><table class="table" style="min-width:680px">
+            <thead><tr><th>Nama</th><th>HP Siswa</th><th>Ayah</th><th>Ibu</th><th>HP Orang Tua</th></tr></thead>
+            <tbody>${list.map(s => `<tr>
+              <td><b>${esc(s.full_name)}</b><br><small style="color:var(--muted-mauve)">${esc(s.nis || '')}</small></td>
+              <td>${esc(s.phone || '-')}</td><td>${esc(s.father_name || '-')}</td><td>${esc(s.mother_name || '-')}</td>
+              <td>${s.parent_phone ? `<a href="tel:${esc(s.parent_phone)}">${esc(s.parent_phone)}</a>` : '-'}</td></tr>`).join('')}</tbody>
+          </table></div>` : emptyHTML('📇', 'Belum Ada Siswa', 'Data kontak akan muncul setelah siswa ditambahkan.')}
+        </div>`;
+    }
+
+    /* ============ BUKU INDUK ============ */
+    async function loadBukuInduk(cid) {
+      const w = document.getElementById('wrap-bukuk');
+      const isTeacher = window.WK.profile.role === 'teacher';
+      const { data } = await sb().from('students').select('*').eq('class_id', cid).order('full_name');
+      const list = data || [];
+      w.innerHTML = `
+        <div class="card">
+          <div class="card-head"><div class="card-sub" style="margin:0">Buku induk — ringkasan data lengkap seluruh siswa</div>
+          <div style="display:flex;gap:8px">
+            ${isTeacher ? '<button class="btn btn-outline btn-sm" onclick="window.location.href=\'siswa.html\'">✏️ Kelola Data</button>' : ''}
+            <button class="btn btn-outline btn-sm" onclick="printPage()">🖨️ Cetak</button></div></div>
+          ${list.length ? `<div class="table-wrap"><table class="table" style="min-width:900px">
+            <thead><tr><th>Nama</th><th>NIS/NISN</th><th>L/P</th><th>TTL</th><th>Agama</th><th>Ayah</th><th>Ibu</th><th>HP Ortu</th><th>Status</th></tr></thead>
+            <tbody>${list.map(s => `<tr>
+              <td><b>${esc(s.full_name)}</b></td>
+              <td>${esc(s.nis || '')}<br><small style="color:var(--muted-mauve)">${esc(s.nisn || '')}</small></td>
+              <td>${s.gender}</td>
+              <td>${esc(s.place_of_birth || '-')}, ${s.date_of_birth ? fmtDateShort(s.date_of_birth) : '-'}</td>
+              <td>${esc(s.religion || '-')}</td>
+              <td>${esc(s.father_name || '-')}</td><td>${esc(s.mother_name || '-')}</td>
+              <td>${esc(s.parent_phone || '-')}</td>
+              <td><span class="badge ${s.status === 'aktif' ? 'badge-green' : 'badge-gray'}">${esc(s.status)}</span></td></tr>`).join('')}</tbody>
+          </table></div>` : emptyHTML('📖', 'Belum Ada Data', 'Buku induk terisi setelah siswa ditambahkan.')}
+        </div>`;
+    }
+
+    /* ============ Simpan generik ============ */
+    document.getElementById('btnAdmSave').addEventListener('click', async () => {
+      if (!ADM_CTX) return;
+      const ctx = ADM_CTX;
+      const cid = ctx.cid;
+      let payload = {};
+      try {
+        if (ctx.table === 'class_officers') {
+          payload = { class_id: cid, position: document.getElementById('af_position').value, student_name: document.getElementById('af_name').value, position_order: 0 };
+        } else if (ctx.table === 'achievements') {
+          payload = { class_id: cid, student_id: document.getElementById('af_student').value, title: document.getElementById('af_title').value.trim(), level: document.getElementById('af_level').value, achievement_date: document.getElementById('af_date').value, description: document.getElementById('af_desc').value.trim() || null };
+          if (!payload.title) throw new Error('Judul prestasi wajib diisi.');
+        } else if (ctx.table === 'violations') {
+          payload = { class_id: cid, student_id: document.getElementById('af_student').value, type: document.getElementById('af_title').value.trim(), violation_date: document.getElementById('af_date').value, follow_up: document.getElementById('af_level').value || null, description: document.getElementById('af_desc').value.trim() || null };
+          if (!payload.type) throw new Error('Jenis pelanggaran wajib diisi.');
+        } else if (ctx.table === 'class_inventory') {
+          payload = { class_id: cid, item_name: document.getElementById('af_title').value.trim(), quantity: parseInt(document.getElementById('af_qty').value) || 1, condition: document.getElementById('af_level').value, notes: document.getElementById('af_desc').value.trim() || null };
+          if (!payload.item_name) throw new Error('Nama barang wajib diisi.');
+        } else if (ctx.table === 'student_transfers') {
+          payload = { class_id: cid, student_id: document.getElementById('af_student').value, transfer_type: document.getElementById('af_level').value, transfer_date: document.getElementById('af_date').value, destination: document.getElementById('af_title').value.trim() || null, reason: document.getElementById('af_desc').value.trim() || null };
+        } else if (ctx.table === 'documents') {
+          const f = document.getElementById('af_file').files[0];
+          if (!f) throw new Error('Pilih file untuk diunggah.');
+          const url = await uploadFile('class-documents', cid, f);
+          payload = { class_id: cid, title: document.getElementById('af_title').value.trim(), doc_type: document.getElementById('af_level').value, file_url: url, description: document.getElementById('af_desc').value.trim() || null };
+          if (!payload.title) throw new Error('Judul wajib diisi.');
+        }
+        const { error } = await sb().from(ctx.table).insert(payload);
+        if (error) throw error;
+        toast('Data berhasil disimpan.');
+        closeModal('modalAdmin');
+        ctx.cb(cid);
+      } catch (e) { toastError(sbError(e)); }
+    });
+
+    async function delRow(table, id, tabKey) {
+      confirmDelete('data ini', async () => {
+        const { error } = await sb().from(table).delete().eq('id', id);
+        if (error) throw error;
+        toast('Data dihapus.');
+        const cid = myClassId();
+        const map = { pengurus: loadPengurus, prestasi: loadPrestasi, pelanggaran: loadPelanggaran, inventaris: loadInventaris, mutasi: loadMutasi, arsip: loadArsip };
+        (map[tabKey] || (() => {}))(cid);
+      });
+    }
+  </script>
+</body>
+</html>

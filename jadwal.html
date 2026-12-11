@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jadwal & Agenda — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Jadwal & Agenda'; window.PAGE_ROLES = ['teacher', 'student', 'parent'];</script>
+  <div id="content"></div>
+
+  <!-- Modal jadwal pelajaran -->
+  <div class="modal-overlay" id="modalSched">
+    <div class="modal">
+      <div class="modal-head"><h3 id="schedTitle">Tambah Jadwal Pelajaran</h3><button class="btn-icon" onclick="closeModal('modalSched')">✕</button></div>
+      <div class="modal-body">
+        <form id="formSched" onsubmit="return false">
+          <input type="hidden" id="s_id">
+          <div class="form-row">
+            <div class="form-group"><label>Hari <span class="req">*</span></label>
+              <select id="s_day" class="form-control">
+                <option value="monday">Senin</option><option value="tuesday">Selasa</option>
+                <option value="wednesday">Rabu</option><option value="thursday">Kamis</option>
+                <option value="friday">Jumat</option><option value="saturday">Sabtu</option>
+              </select></div>
+            <div class="form-group"><label>Mata Pelajaran <span class="req">*</span></label>
+              <input type="text" id="s_subj" class="form-control" placeholder="cth: Matematika" required></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Jam Mulai <span class="req">*</span></label><input type="time" id="s_start" class="form-control" required></div>
+            <div class="form-group"><label>Jam Selesai <span class="req">*</span></label><input type="time" id="s_end" class="form-control" required></div>
+          </div>
+          <div class="form-group"><label>Guru Pengajar (opsional)</label><input type="text" id="s_teacher" class="form-control" placeholder="Nama guru mapel"></div>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalSched')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveSched">💾 Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal agenda -->
+  <div class="modal-overlay" id="modalAgenda">
+    <div class="modal">
+      <div class="modal-head"><h3 id="agendaTitle">Tambah Agenda</h3><button class="btn-icon" onclick="closeModal('modalAgenda')">✕</button></div>
+      <div class="modal-body">
+        <form id="formAgenda" onsubmit="return false">
+          <input type="hidden" id="ag_id">
+          <div class="form-group"><label>Judul Agenda <span class="req">*</span></label>
+            <input type="text" id="ag_title" class="form-control" placeholder="cth: Studi Banding / PTS Semester Ganjil" required></div>
+          <div class="form-row">
+            <div class="form-group"><label>Tanggal <span class="req">*</span></label><input type="date" id="ag_date" class="form-control" required></div>
+            <div class="form-group"><label>Jam (opsional)</label><input type="time" id="ag_time" class="form-control"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Jenis</label>
+              <select id="ag_type" class="form-control">
+                <option value="kegiatan">Kegiatan Umum</option>
+                <option value="ujian">Jadwal Ujian</option>
+                <option value="meeting">Pertemuan Orang Tua</option>
+                <option value="ekstrakurikuler">Ekstrakurikuler</option>
+                <option value="lainnya">Lainnya</option>
+              </select></div>
+            <div class="form-group"><label>Lokasi (opsional)</label>
+              <input type="text" id="ag_loc" class="form-control" placeholder="cth: Aula sekolah"></div>
+          </div>
+          <div class="form-group"><label>Keterangan</label>
+            <textarea id="ag_desc" class="form-control" style="min-height:60px" placeholder="Detail kegiatan..."></textarea></div>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalAgenda')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveAgenda">💾 Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal piket -->
+  <div class="modal-overlay" id="modalPiket">
+    <div class="modal">
+      <div class="modal-head"><h3 id="piketTitle">Tambah Jadwal Piket</h3><button class="btn-icon" onclick="closeModal('modalPiket')">✕</button></div>
+      <div class="modal-body">
+        <form id="formPiket" onsubmit="return false">
+          <input type="hidden" id="p_id">
+          <div class="form-row">
+            <div class="form-group"><label>Hari <span class="req">*</span></label>
+              <select id="p_day" class="form-control">
+                <option value="monday">Senin</option><option value="tuesday">Selasa</option>
+                <option value="wednesday">Rabu</option><option value="thursday">Kamis</option>
+                <option value="friday">Jumat</option><option value="saturday">Sabtu</option>
+              </select></div>
+            <div class="form-group"><label>Siswa Piket <span class="req">*</span></label>
+              <input type="text" id="p_names" class="form-control" placeholder="cth: Ananda, Budi, Citra"></div>
+          </div>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalPiket')">Batal</button>
+        <button class="btn btn-primary" id="btnSavePiket">💾 Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher', 'student', 'parent'], init);
+    const DAY_LABEL = { monday: 'Senin', tuesday: 'Selasa', wednesday: 'Rabu', thursday: 'Kamis', friday: 'Jumat', saturday: 'Sabtu', sunday: 'Minggu' };
+    const DAY_KEY = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const AGENDA_ICO = { ujian: '📝', meeting: '🤝', kegiatan: '🎪', ekstrakurikuler: '🏃', lainnya: '📌' };
+
+    function myClassId() {
+      const role = window.WK.profile.role;
+      if (role !== 'parent') return window.WK.classId;
+      try {
+        const kid = window.WK.children.find(c => String(c.id) === String(sessionStorage.getItem('wk_child')));
+        if (kid) return kid.class_id;
+      } catch (e) {}
+      return window.WK.children.length ? window.WK.children[0].class_id : null;
+    }
+
+    async function init() {
+      const isTeacher = window.WK.profile.role === 'teacher';
+      const cid = myClassId();
+      if (!cid) { document.getElementById('content').innerHTML = `<div class="card">${emptyHTML('🔗', 'Kelas Tidak Ditemukan', 'Akun Anda belum terhubung dengan kelas mana pun.')}</div>`; return; }
+
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>📅 Jadwal & Agenda Kelas</h2>
+        <p>Jadwal pelajaran mingguan, kalender agenda, dan jadwal piket dalam satu halaman.</p></div>
+
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="t1" onclick="switchTab('t1')">📚 Jadwal Pelajaran</button>
+          <button class="tab-btn" data-tab="t2" onclick="switchTab('t2')">🗓️ Kalender Agenda</button>
+          <button class="tab-btn" data-tab="t3" onclick="switchTab('t3')">🧹 Jadwal Piket</button>
+        </div>
+
+        <div class="tab-pane active" id="t1">
+          <div class="card">
+            ${isTeacher ? `<button class="btn btn-primary" onclick="openSched()">➕ Tambah Jadwal</button><div style="margin:14px 0"></div>` : ''}
+            <div id="schedBody"></div>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="t2">
+          <div class="card">
+            <div class="card-head">
+              <div><div class="card-title"><span class="ico">🗓️</span> <span id="calTitle"></span></div></div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button class="btn-icon" onclick="calMove(-1)">◀</button>
+                <button class="btn btn-soft btn-sm" onclick="calMove(0)">Hari Ini</button>
+                <button class="btn-icon" onclick="calMove(1)">▶</button>
+                ${isTeacher ? '<button class="btn btn-primary btn-sm" onclick="openAgenda()">➕ Tambah Agenda</button>' : ''}
+              </div>
+            </div>
+            <div id="calBody"></div>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="t3">
+          <div class="card">
+            ${isTeacher ? `<button class="btn btn-primary" onclick="openPiket()">➕ Tambah Piket</button><div style="margin:14px 0"></div>` : ''}
+            <div id="piketBody"></div>
+          </div>
+        </div>`;
+
+      loadSched(cid, isTeacher);
+      loadPiket(cid, isTeacher);
+      window._calDate = new Date();
+      loadCal(cid, isTeacher);
+    }
+
+    /* ---------- Jadwal pelajaran ---------- */
+    async function loadSched(cid, isTeacher) {
+      const body = document.getElementById('schedBody');
+      body.innerHTML = loadingHTML();
+      const { data, error } = await sb().from('schedules').select('*').eq('class_id', cid).order('start_time');
+      if (error) { toastError(sbError(error)); return; }
+      window._sched = data || [];
+      if (!window._sched.length) {
+        body.innerHTML = emptyHTML('📚', 'Belum Ada Jadwal', isTeacher ? 'Tambahkan jadwal pelajaran mingguan kelas Anda.' : 'Wali kelas belum menambahkan jadwal pelajaran.');
+        return;
+      }
+      const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].filter(d => window._sched.some(s => s.day === d));
+      body.innerHTML = `<div class="grid-3">` + days.map(d => `
+        <div class="card" style="padding:16px">
+          <b style="display:block;margin-bottom:9px;color:var(--deep-rose)">📆 ${DAY_LABEL[d]}</b>
+          ${window._sched.filter(s => s.day === d).map(s => `
+            <div class="list-item" style="padding:9px 0">
+              <div class="li-body">
+                <div class="li-title" style="font-size:13.5px">${esc(s.subject_name)}</div>
+                <div class="li-desc">${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}${s.teacher_name ? ' · ' + esc(s.teacher_name) : ''}</div>
+              </div>
+              ${isTeacher ? `<button class="btn-icon danger" onclick="hapusSched('${s.id}')">🗑️</button>` : ''}
+            </div>`).join('')}
+        </div>`).join('') + `</div>`;
+    }
+
+    function openSched() {
+      document.getElementById('schedTitle').textContent = 'Tambah Jadwal Pelajaran';
+      document.getElementById('s_id').value = '';
+      document.getElementById('s_day').value = DAY_KEY[new Date().getDay()];
+      document.getElementById('s_subj').value = '';
+      document.getElementById('s_start').value = '07:00';
+      document.getElementById('s_end').value = '08:00';
+      document.getElementById('s_teacher').value = '';
+      openModal('modalSched');
+    }
+
+    document.getElementById('btnSaveSched').addEventListener('click', async () => {
+      const payload = {
+        class_id: myClassId(),
+        day: document.getElementById('s_day').value,
+        subject_name: document.getElementById('s_subj').value.trim(),
+        start_time: document.getElementById('s_start').value,
+        end_time: document.getElementById('s_end').value,
+        teacher_name: document.getElementById('s_teacher').value.trim() || null
+      };
+      if (!payload.subject_name || !payload.start_time || !payload.end_time) { toastError('Lengkapi mapel dan jam pelajaran.'); return; }
+      if (payload.start_time >= payload.end_time) { toastError('Jam selesai harus setelah jam mulai.'); return; }
+      const { error } = await sb().from('schedules').insert(payload);
+      if (error) { toastError(sbError(error)); return; }
+      toast('Jadwal ditambahkan.');
+      closeModal('modalSched');
+      loadSched(myClassId(), true);
+    });
+
+    function hapusSched(id) {
+      confirmDelete('jadwal pelajaran ini', async () => {
+        const { error } = await sb().from('schedules').delete().eq('id', id);
+        if (error) throw error;
+        toast('Jadwal dihapus.');
+        loadSched(myClassId(), true);
+      });
+    }
+
+    /* ---------- Kalender agenda ---------- */
+    function calMove(dir) {
+      const d = window._calDate;
+      if (dir === 0) window._calDate = new Date();
+      else window._calDate = new Date(d.getFullYear(), d.getMonth() + dir, 1);
+      loadCal(myClassId(), window.WK.profile.role === 'teacher');
+    }
+
+    async function loadCal(cid, isTeacher) {
+      const body = document.getElementById('calBody');
+      const d = window._calDate;
+      document.getElementById('calTitle').textContent = `${BULAN_ID[d.getMonth()]} ${d.getFullYear()}`;
+      body.innerHTML = loadingHTML();
+      const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+      const to = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-31`;
+      const { data, error } = await sb().from('class_agendas').select('*').eq('class_id', cid).gte('agenda_date', from).lte('agenda_date', to).order('agenda_date');
+      if (error) { toastError(sbError(error)); return; }
+      window._agendas = data || [];
+      renderCal(isTeacher);
+    }
+
+    function renderCal(isTeacher) {
+      const d = window._calDate;
+      const y = d.getFullYear(), m = d.getMonth();
+      const first = new Date(y, m, 1).getDay();
+      const daysIn = new Date(y, m + 1, 0).getDate();
+      const byDate = {};
+      (window._agendas || []).forEach(a => { (byDate[a.agenda_date] = byDate[a.agenda_date] || []).push(a); });
+      const todayStr = todayISO();
+
+      let cells = '';
+      for (let i = 0; i < first; i++) cells += '<div class="cal-cell empty"></div>';
+      for (let day = 1; day <= daysIn; day++) {
+        const ds = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const ags = byDate[ds] || [];
+        cells += `<div class="cal-cell${ds === todayStr ? ' today' : ''}${ags.length ? ' has' : ''}" onclick="showDay('${ds}')">
+          <b>${day}</b>
+          ${ags.slice(0, 2).map(a => `<span class="cal-evt">${AGENDA_ICO[a.type] || '📌'} ${esc(a.title.length > 14 ? a.title.slice(0, 13) + '…' : a.title)}</span>`).join('')}
+          ${ags.length > 2 ? `<span class="cal-evt more">+${ags.length - 2} lagi</span>` : ''}
+        </div>`;
+      }
+      document.getElementById('calBody').innerHTML = `
+        <div class="cal-grid" style="margin-bottom:8px">${DAY_KEY.map(k => `<div class="cal-dow">${DAY_LABEL[k].slice(0, 3)}</div>`).join('')}</div>
+        <div class="cal-grid">${cells}</div>
+        <div style="margin-top:18px">
+          <b style="font-size:14px">📋 Daftar Agenda Bulan Ini</b>
+          <div style="margin-top:8px">${(window._agendas || []).length ? (window._agendas || []).map(a => `
+            <div class="list-item">
+              <div class="li-ico">${AGENDA_ICO[a.type] || '📌'}</div>
+              <div class="li-body">
+                <div class="li-title">${esc(a.title)}</div>
+                <div class="li-desc">${fmtDate(a.agenda_date)}${a.start_time ? ' · ' + a.start_time.slice(0, 5) : ''}${a.location ? ' · ' + esc(a.location) : ''}${a.description ? ' — ' + esc(a.description) : ''}</div>
+              </div>
+              ${isTeacher ? `<button class="btn-icon danger" onclick="hapusAgenda('${a.id}')">🗑️</button>` : ''}
+            </div>`).join('') : '<p style="color:var(--muted-mauve);font-size:13px;font-style:italic;padding:10px 0">Belum ada agenda bulan ini.</p>'}</div>
+        </div>`;
+    }
+
+    function showDay(ds) {
+      const ags = (window._agendas || []).filter(a => a.agenda_date === ds);
+      if (!ags.length) return;
+      const m = document.createElement('div');
+      m.className = 'modal-overlay open';
+      m.innerHTML = `<div class="modal" style="max-width:440px">
+        <div class="modal-head"><h3>${fmtDate(ds)}</h3><button class="btn-icon" onclick="this.closest('.modal-overlay').remove()">✕</button></div>
+        <div class="modal-body">${ags.map(a => `<div style="padding:10px 0;border-bottom:1px solid #F8EDF1">
+          <b style="font-size:14px">${AGENDA_ICO[a.type] || '📌'} ${esc(a.title)}</b>
+          <div style="font-size:12.5px;color:var(--muted-mauve)">${a.start_time ? 'Jam ' + a.start_time.slice(0, 5) + ' · ' : ''}${a.location ? esc(a.location) + ' · ' : ''}${esc(a.type)}</div>
+          ${a.description ? `<p style="font-size:13px;margin-top:5px">${esc(a.description)}</p>` : ''}
+        </div>`).join('')}</div></div>`;
+      document.body.appendChild(m);
+      m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+    }
+
+    function openAgenda() {
+      document.getElementById('agendaTitle').textContent = 'Tambah Agenda';
+      document.getElementById('ag_id').value = '';
+      document.getElementById('ag_title').value = '';
+      document.getElementById('ag_date').value = todayISO();
+      document.getElementById('ag_time').value = '';
+      document.getElementById('ag_type').value = 'kegiatan';
+      document.getElementById('ag_loc').value = '';
+      document.getElementById('ag_desc').value = '';
+      openModal('modalAgenda');
+    }
+
+    document.getElementById('btnSaveAgenda').addEventListener('click', async () => {
+      const payload = {
+        class_id: myClassId(),
+        title: document.getElementById('ag_title').value.trim(),
+        agenda_date: document.getElementById('ag_date').value,
+        start_time: document.getElementById('ag_time').value || null,
+        type: document.getElementById('ag_type').value,
+        location: document.getElementById('ag_loc').value.trim() || null,
+        description: document.getElementById('ag_desc').value.trim() || null
+      };
+      if (!payload.title || !payload.agenda_date) { toastError('Judul dan tanggal wajib diisi.'); return; }
+      const { error } = await sb().from('class_agendas').insert(payload);
+      if (error) { toastError(sbError(error)); return; }
+      toast('Agenda ditambahkan.');
+      closeModal('modalAgenda');
+      try {
+        const { data: users } = await sb().from('students').select('user_id, parent_student_relationships(parent_profile_id)').eq('class_id', myClassId());
+        const ids = new Set();
+        (users || []).forEach(u => {
+          if (u.user_id) ids.add(u.user_id);
+          (u.parent_student_relationships || []).forEach(r => r.parent_profile_id && ids.add(r.parent_profile_id));
+        });
+        await notify([...ids], 'Agenda Kelas Baru', `${payload.title} — ${fmtDate(payload.agenda_date)}`, 'agenda');
+      } catch (e) {}
+      loadCal(myClassId(), true);
+    });
+
+    function hapusAgenda(id) {
+      confirmDelete('agenda ini', async () => {
+        const { error } = await sb().from('class_agendas').delete().eq('id', id);
+        if (error) throw error;
+        toast('Agenda dihapus.');
+        loadCal(myClassId(), true);
+      });
+    }
+
+    /* ---------- Piket ---------- */
+    async function loadPiket(cid, isTeacher) {
+      const body = document.getElementById('piketBody');
+      body.innerHTML = loadingHTML();
+      const { data, error } = await sb().from('duty_schedules').select('*').eq('class_id', cid);
+      if (error) { toastError(sbError(error)); return; }
+      const list = data || [];
+      if (!list.length) {
+        body.innerHTML = emptyHTML('🧹', 'Belum Ada Jadwal Piket', isTeacher ? 'Tambahkan pembagian piket per hari.' : 'Wali kelas belum mengatur jadwal piket.');
+        return;
+      }
+      body.innerHTML = `<div class="table-wrap"><table class="table" style="min-width:480px">
+        <thead><tr><th>Hari</th><th>Petugas Piket</th>${isTeacher ? '<th style="text-align:right">Aksi</th>' : ''}</tr></thead>
+        <tbody>${['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map(d => {
+          const row = list.find(x => x.day === d);
+          return `<tr><td><b>${DAY_LABEL[d]}</b></td><td>${row ? esc(row.members || '-') : '<span style="color:var(--muted-mauve)">-</span>'}</td>
+            ${isTeacher ? `<td style="text-align:right">${row ? `<button class="btn-icon" onclick="openPiket('${row.id}')">✏️</button> <button class="btn-icon danger" onclick="hapusPiket('${row.id}')">🗑️</button>` : ''}</td>` : ''}</tr>`;
+        }).join('')}</tbody></table></div>`;
+    }
+
+    function openPiket(id) {
+      const p = id ? null : null;
+      document.getElementById('piketTitle').textContent = 'Tambah Jadwal Piket';
+      document.getElementById('p_id').value = id || '';
+      document.getElementById('p_day').value = 'monday';
+      document.getElementById('p_names').value = '';
+      openModal('modalPiket');
+    }
+
+    document.getElementById('btnSavePiket').addEventListener('click', async () => {
+      const id = document.getElementById('p_id').value;
+      const payload = {
+        class_id: myClassId(),
+        day: document.getElementById('p_day').value,
+        members: document.getElementById('p_names').value.trim()
+      };
+      if (!payload.members) { toastError('Isi nama petugas piket.'); return; }
+      try {
+        if (id) {
+          const { error } = await sb().from('duty_schedules').update(payload).eq('id', id);
+          if (error) throw error;
+        } else {
+          const { error } = await sb().from('duty_schedules').insert(payload);
+          if (error) throw error;
+        }
+        toast('Jadwal piket disimpan.');
+        closeModal('modalPiket');
+        loadPiket(myClassId(), true);
+      } catch (e) { toastError(sbError(e)); }
+    });
+
+    function hapusPiket(id) {
+      confirmDelete('jadwal piket ini', async () => {
+        const { error } = await sb().from('duty_schedules').delete().eq('id', id);
+        if (error) throw error;
+        toast('Piket dihapus.');
+        loadPiket(myClassId(), true);
+      });
+    }
+
+    function switchTab(id) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === id));
+    }
+  </script>
+  <style>
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .cal-dow { text-align: center; font-size: 11.5px; font-weight: 800; color: var(--muted-mauve); text-transform: uppercase; padding: 6px 0; }
+    .cal-cell {
+      background: #fff; border: 1px solid var(--pale-border); border-radius: 12px;
+      min-height: 74px; padding: 6px 7px; font-size: 13px; cursor: default;
+      display: flex; flex-direction: column; gap: 3px; transition: all .15s;
+    }
+    .cal-cell.empty { background: transparent; border-color: transparent; }
+    .cal-cell.today { border: 2px solid var(--dusty-rose); background: var(--light-pink); }
+    .cal-cell.has { cursor: pointer; border-color: var(--rose-pink); }
+    .cal-cell.has:hover { box-shadow: var(--shadow-hover); transform: translateY(-2px); }
+    .cal-cell b { font-size: 12.5px; color: var(--dark-plum); }
+    .cal-evt {
+      font-size: 10px; background: var(--light-pink); color: var(--deep-rose);
+      border-radius: 6px; padding: 2px 5px; white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis; font-weight: 700;
+    }
+    .cal-evt.more { background: var(--warm-cream); color: var(--muted-mauve); }
+    @media (max-width: 640px) {
+      .cal-cell { min-height: 54px; padding: 4px; border-radius: 8px; }
+      .cal-cell b { font-size: 11px; }
+      .cal-evt { font-size: 8.5px; padding: 1.5px 3px; }
+      .grid-3 { grid-template-columns: 1fr !important; }
+    }
+  </style>
+</body>
+</html>

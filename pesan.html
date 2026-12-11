@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pesan — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Pesan'; window.PAGE_ROLES = ['teacher', 'parent'];</script>
+  <div id="content"></div>
+
+  <!-- Modal tulis pesan -->
+  <div class="modal-overlay" id="modalMsg">
+    <div class="modal">
+      <div class="modal-head"><h3 id="msgModalTitle">Kirim Pesan</h3><button class="btn-icon" onclick="closeModal('modalMsg')">✕</button></div>
+      <div class="modal-body">
+        <form id="formMsg" onsubmit="return false">
+          <div class="form-group" id="toWrap"><label>Tujuan <span class="req">*</span></label>
+            <select id="m_to" class="form-control" multiple style="min-height:120px"></select>
+            <p class="form-help">Tahan Ctrl/Cmd untuk pilih beberapa orang tua, atau ketuk beberapa item di HP.</p></div>
+          <div class="form-group"><label>Judul <span class="req">*</span></label>
+            <input type="text" id="m_subject" class="form-control" placeholder="cth: Undangan Pertemuan Orang Tua" required></div>
+          <div class="form-group"><label>Isi Pesan <span class="req">*</span></label>
+            <textarea id="m_body" class="form-control" rows="5" placeholder="Tulis pesan Anda..." required></textarea></div>
+          <div class="form-group"><label>Lampiran (opsional)</label>
+            <input type="file" id="m_file" class="form-control" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"></div>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalMsg')">Batal</button>
+        <button class="btn btn-primary" id="btnSendMsg">📤 Kirim</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher', 'parent'], () => {
+      const role = window.WK.profile.role;
+      if (role === 'teacher') initTeacher();
+      else initParent();
+    });
+
+    /* ================= WALI KELAS ================= */
+    async function initTeacher() {
+      const client = sb();
+      // Daftar orang tua yang terhubung dengan siswa kelas ini
+      const { data: rels } = await client.from('parent_student_relationships')
+        .select('parent_profile_id, profiles!inner(full_name, email), students!inner(full_name, class_id)')
+        .eq('students.class_id', window.WK.classId);
+      const parents = {};
+      (rels || []).forEach(r => {
+        if (!parents[r.parent_profile_id]) parents[r.parent_profile_id] = { id: r.parent_profile_id, name: r.profiles.full_name, email: r.profiles.email, kids: [] };
+        parents[r.parent_profile_id].kids.push(r.students.full_name);
+      });
+      window._parents = Object.values(parents);
+
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>💬 Pesan ke Orang Tua</h2>
+        <p>Kirim pesan langsung ke orang tua siswa kelas Anda dan pantau riwayat komunikasi.</p></div>
+        <div class="card">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px">
+            <button class="btn btn-primary" onclick="openMsg()">✉️ Tulis Pesan</button>
+            <span style="font-size:13px;color:var(--muted-mauve)">${window._parents.length} orang tua terhubung</span>
+          </div>
+          <div class="filter-bar">
+            <div class="f-item" style="flex:2;min-width:180px"><label>Cari</label>
+              <input type="search" id="mq" class="form-control" placeholder="Cari subjek/isi pesan..."></div>
+            <div class="f-item"><label>Status</label>
+              <select id="mstat" class="form-control"><option value="">Semua</option><option value="unread">Belum dibaca</option><option value="read">Sudah dibaca</option></select></div>
+          </div>
+          <div id="msgList">${skeletonRows(3)}</div>
+        </div>`;
+      ['mq', 'mstat'].forEach(id => document.getElementById(id).addEventListener('input', renderMsgs));
+      loadMsgs();
+    }
+
+    async function loadMsgs() {
+      const client = sb();
+      const { data, error } = await client.from('messages')
+        .select('*, sender:profiles!messages_sender_id_fkey(full_name), recipient:profiles!messages_parent_id_fkey(full_name)')
+        .eq('teacher_id', window.WK.userId).order('created_at', { ascending: false }).limit(100);
+      if (error) { toastError(sbError(error)); return; }
+      window._msgs = data || [];
+      renderMsgs();
+    }
+
+    function renderMsgs() {
+      const q = (document.getElementById('mq').value || '').toLowerCase();
+      const st = document.getElementById('mstat').value;
+      const mine = window.WK.userId;
+      const list = (window._msgs || []).filter(m =>
+        (!q || (m.subject || '').toLowerCase().includes(q) || (m.body || '').toLowerCase().includes(q)) &&
+        (!st || (st === 'unread' ? (!m.is_read && m.sender_id !== mine) : (m.is_read || m.sender_id === mine))));
+
+      document.getElementById('msgList').innerHTML = list.length ? list.map(m => {
+        const fromMe = m.sender_id === mine;
+        const sender = m.sender ? m.sender.full_name : '-';
+        const recip = m.recipient ? m.recipient.full_name : '-';
+        return `<div class="card card-hover" style="margin-bottom:12px;padding:16px;${fromMe ? '' : (!m.is_read ? 'border-left:4px solid var(--deep-rose)' : '')}">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+            <div style="flex:1;min-width:180px">
+              <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+                <b style="font-size:14.5px">${esc(m.subject)}</b>
+                ${fromMe ? '<span class="badge badge-blue">Terkirim</span>' : '<span class="badge badge-pink">Masuk</span>'}
+                ${!m.is_read && m.sender_id !== mine ? '<span class="badge badge-red">Baru</span>' : ''}
+                ${m.is_read && m.sender_id === mine ? '<span class="badge badge-green">✓ Dibaca penerima</span>' : ''}
+              </div>
+              <p style="font-size:13.5px;margin-top:7px;white-space:pre-wrap">${esc(m.body)}</p>
+              ${m.attachment_url ? `<a class="badge badge-blue" href="${esc(m.attachment_url)}" target="_blank" rel="noopener">📎 Lampiran</a>` : ''}
+              <div style="font-size:11.5px;color:var(--muted-mauve);margin-top:8px">
+                ${fromMe ? 'Anda → <b>' + esc(recip) + '</b>' : '<b>' + esc(sender) + '</b> → Anda'} · ${fmtDateTime(m.created_at)}</div>
+            </div>
+            <div>
+              ${!fromMe ? `<button class="btn-icon" title="Balas" onclick="replyMsg('${esc(m.subject)}', '${m.sender_id}')">↩️</button>` : ''}
+              <button class="btn-icon danger" title="Hapus" onclick="hapusMsg('${m.id}')">🗑️</button>
+            </div>
+          </div>
+        </div>`;
+      }).join('') : emptyHTML('💬', 'Belum Ada Pesan', 'Kirim pesan pertama Anda kepada orang tua siswa.',
+        `<button class="btn btn-primary" onclick="openMsg()">✉️ Tulis Pesan</button>`);
+
+      // tandai pesan masuk sudah dibaca saat dilihat
+      (window._msgs || []).forEach(m => {
+        if (!m.is_read && m.sender_id !== window.WK.userId) {
+          sb().from('messages').update({ is_read: true }).eq('id', m.id).then(() => loadMsgBadge());
+        }
+      });
+    }
+
+    function openMsg(preselect) {
+      document.getElementById('msgModalTitle').textContent = 'Kirim Pesan ke Orang Tua';
+      document.getElementById('toWrap').style.display = '';
+      const sel = document.getElementById('m_to');
+      sel.innerHTML = window._parents.map(p =>
+        `<option value="${p.id}">${esc(p.name)} — ${esc(p.email)} (ortu ${esc(p.kids.join(', '))})</option>`).join('');
+      if (preselect) [...sel.options].forEach(o => { if (o.value === preselect) o.selected = true; });
+      document.getElementById('m_subject').value = '';
+      document.getElementById('m_body').value = '';
+      document.getElementById('m_file').value = '';
+      openModal('modalMsg');
+    }
+
+    function replyMsg(subject, parentId) { openMsg(parentId); document.getElementById('m_subject').value = 'Balasan: ' + subject; }
+
+    document.getElementById('btnSendMsg').addEventListener('click', async () => {
+      const role = window.WK.profile.role;
+      if (role === 'teacher') return sendFromTeacher();
+      return sendFromParent();
+    });
+
+    async function sendFromTeacher() {
+      const targets = [...document.getElementById('m_to').selectedOptions].map(o => o.value);
+      const subject = document.getElementById('m_subject').value.trim();
+      const body = document.getElementById('m_body').value.trim();
+      if (!targets.length) { toastError('Pilih minimal satu penerima.'); return; }
+      if (!subject || !body) { toastError('Judul dan isi pesan wajib diisi.'); return; }
+      const btn = document.getElementById('btnSendMsg');
+      btn.disabled = true;
+      try {
+        let attachment_url = null;
+        const file = document.getElementById('m_file').files[0];
+        if (file) attachment_url = await uploadFile('class-documents', window.WK.classId, file);
+        const rows = targets.map(pid => ({
+          teacher_id: window.WK.userId, parent_id: pid, sender_id: window.WK.userId,
+          subject, body, attachment_url
+        }));
+        const { error } = await sb().from('messages').insert(rows);
+        if (error) throw error;
+        await notify(targets, 'Pesan Baru dari Wali Kelas', subject, 'message');
+        toast(`Pesan terkirim ke ${targets.length} orang tua.`);
+        closeModal('modalMsg');
+        loadMsgs();
+      } catch (e) { toastError(sbError(e)); }
+      btn.disabled = false;
+    }
+
+    function hapusMsg(id) {
+      confirmDelete('pesan ini', async () => {
+        const { error } = await sb().from('messages').delete().eq('id', id);
+        if (error) throw error;
+        toast('Pesan dihapus.');
+        loadMsgs();
+      });
+    }
+
+    /* ================= ORANG TUA ================= */
+    async function initParent() {
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>💬 Pesan dengan Wali Kelas</h2>
+        <p>Kirim pesan kepada wali kelas dan lihat seluruh riwayat komunikasi Anda.</p></div>
+        <div class="card">
+          <button class="btn btn-primary" onclick="openParentMsg()">✉️ Tulis Pesan ke Wali Kelas</button>
+          <div id="msgList" style="margin-top:16px">${skeletonRows(3)}</div>
+        </div>`;
+      loadParentMsgs();
+    }
+
+    function openParentMsg() {
+      document.getElementById('msgModalTitle').textContent = 'Pesan ke Wali Kelas';
+      document.getElementById('toWrap').style.display = 'none';
+      document.getElementById('m_subject').value = '';
+      document.getElementById('m_body').value = '';
+      document.getElementById('m_file').value = '';
+      openModal('modalMsg');
+    }
+
+    async function loadParentMsgs() {
+      const client = sb();
+      const { data, error } = await client.from('messages')
+        .select('*, sender:profiles!messages_sender_id_fkey(full_name), recipient:profiles!messages_teacher_id_fkey(full_name)')
+        .eq('parent_id', window.WK.userId).order('created_at', { ascending: false }).limit(100);
+      if (error) { toastError(sbError(error)); return; }
+      const list = data || [];
+      window._parentMsgs = list;
+      document.getElementById('msgList').innerHTML = list.length ? list.map(m => {
+        const fromMe = m.sender_id === window.WK.userId;
+        return `<div class="card card-hover" style="margin-bottom:12px;padding:16px;${fromMe ? '' : (!m.is_read ? 'border-left:4px solid var(--deep-rose)' : '')}">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div style="flex:1;min-width:180px">
+              <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+                <b style="font-size:14.5px">${esc(m.subject)}</b>
+                ${fromMe ? '<span class="badge badge-blue">Terkirim</span>' : '<span class="badge badge-pink">Dari Wali Kelas</span>'}
+                ${m.is_read ? '<span class="badge badge-green">✓ Dibaca</span>' : '<span class="badge badge-gray">Belum dibaca</span>'}
+              </div>
+              <p style="font-size:13.5px;margin-top:7px;white-space:pre-wrap">${esc(m.body)}</p>
+              ${m.attachment_url ? `<a class="badge badge-blue" href="${esc(m.attachment_url)}" target="_blank" rel="noopener">📎 Lampiran</a>` : ''}
+              <div style="font-size:11.5px;color:var(--muted-mauve);margin-top:8px">${fmtDateTime(m.created_at)}</div>
+            </div>
+            <div>${!fromMe ? `<button class="btn-icon" title="Balas" onclick="openParentMsg();document.getElementById('m_subject').value='Balasan: ${esc(m.subject).replace(/'/g, '')}'">↩️</button>` : ''}
+              <button class="btn-icon danger" onclick="hapusParentMsg('${m.id}')">🗑️</button></div>
+          </div>
+        </div>`;
+      }).join('') : emptyHTML('💬', 'Belum Ada Pesan', 'Riwayat komunikasi Anda dengan wali kelas akan tampil di sini.');
+
+      list.forEach(m => {
+        if (!m.is_read && m.sender_id !== window.WK.userId) {
+          client.from('messages').update({ is_read: true }).eq('id', m.id).then(() => loadMsgBadge());
+        }
+      });
+    }
+
+    function hapusParentMsg(id) {
+      confirmDelete('pesan ini', async () => {
+        const { error } = await sb().from('messages').delete().eq('id', id);
+        if (error) throw error;
+        toast('Pesan dihapus.');
+        loadParentMsgs();
+      });
+    }
+
+    async function sendFromParent() {
+      const subject = document.getElementById('m_subject').value.trim();
+      const body = document.getElementById('m_body').value.trim();
+      if (!subject || !body) { toastError('Judul dan isi pesan wajib diisi.'); return; }
+      const btn = document.getElementById('btnSendMsg');
+      btn.disabled = true;
+      try {
+        // cari wali kelas dari kelas anak pertama yang terhubung
+        const kid = window.WK.children[0];
+        const { data: cls } = await sb().from('classes').select('id, homeroom_teacher_id, name').eq('id', kid.class_id).single();
+        if (!cls || !cls.homeroom_teacher_id) throw new Error('Wali kelas kelas anak Anda belum ditentukan.');
+        let attachment_url = null;
+        const file = document.getElementById('m_file').files[0];
+        if (file) attachment_url = await uploadFile('class-documents', cls.id, file);
+        const { error } = await sb().from('messages').insert({
+          teacher_id: cls.homeroom_teacher_id, parent_id: window.WK.userId,
+          sender_id: window.WK.userId, subject, body, attachment_url
+        });
+        if (error) throw error;
+        await notify([cls.homeroom_teacher_id], 'Pesan Baru dari Orang Tua', subject, 'message');
+        toast('Pesan terkirim ke wali kelas.');
+        closeModal('modalMsg');
+        loadParentMsgs();
+      } catch (e) { toastError(sbError(e)); }
+      btn.disabled = false;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body class="auth-page">
+
+  <nav class="auth-nav">
+    <a href="index.html" class="brand"><span class="logo">🌸</span> WALKELAS</a>
+  </nav>
+
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <div class="auth-logo"><span class="logo" style="width:58px;height:58px;border-radius:17px;font-size:26px">🌸</span></div>
+      <h1>Selamat Datang Kembali 👋</h1>
+      <p class="auth-sub">Masuk untuk mengelola kelas Anda</p>
+
+      <div class="auth-error" id="errBox"></div>
+      <div class="auth-success" id="okBox"></div>
+
+      <form id="loginForm" novalidate>
+        <div class="form-group">
+          <label for="email">Email</label>
+          <div class="input-ico">
+            <span class="ico">📧</span>
+            <input type="email" id="email" class="form-control" placeholder="nama@email.com" autocomplete="email" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <div class="input-ico">
+            <span class="ico">🔒</span>
+            <input type="password" id="password" class="form-control" placeholder="••••••••" autocomplete="current-password" required>
+            <button type="button" class="toggle-pw" onclick="togglePw(this)">👁️</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-bottom:14px">
+          <a href="reset-password.html" style="font-size:13px;font-weight:700">Lupa password?</a>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btnLogin">Masuk</button>
+      </form>
+
+      <p class="auth-alt">Belum punya akun? Akun dibuat oleh <b>wali kelas</b> melalui undangan —<br>hubungi wali kelas kelas anak Anda.</p>
+    </div>
+  </div>
+
+  <footer class="auth-footer">WALKELAS — Wali Kelas Digital</footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script>
+    function togglePw(btn) {
+      const inp = btn.parentElement.querySelector('input');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    }
+
+    // Sudah login? langsung arahkan ke dashboard sesuai peran
+    (async () => {
+      if (!sbConfigured()) { showCfgErr(); return; }
+      const { data: { session } } = await sb().auth.getSession();
+      if (session) {
+        const { data: prof } = await sb().from('profiles').select('role').eq('id', session.user.id).single();
+        redirectByRole(prof && prof.role);
+      }
+    })();
+
+    function showCfgErr() {
+      const e = document.getElementById('errBox');
+      e.textContent = 'Supabase belum dikonfigurasi. Buka file supabase/config.js dan isi URL serta anon key Anda. Lihat README.md untuk panduan.';
+      e.classList.add('show');
+    }
+
+    function redirectByRole(role) {
+      const dash = { teacher: 'dashboard-wali.html', student: 'dashboard-siswa.html', parent: 'dashboard-orangtua.html' };
+      location.href = dash[role] || 'index.html';
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('errBox');
+      const email = document.getElementById('email').value.trim();
+      const pw = document.getElementById('password').value;
+      errBox.classList.remove('show');
+
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        errBox.textContent = 'Format email tidak valid.';
+        errBox.classList.add('show'); return;
+      }
+      if (!pw || pw.length < 6) {
+        errBox.textContent = 'Password minimal 6 karakter.';
+        errBox.classList.add('show'); return;
+      }
+
+      const btn = document.getElementById('btnLogin');
+      btn.disabled = true; btn.textContent = 'Memproses...';
+
+      try {
+        const { data, error } = await sb().auth.signInWithPassword({ email, password: pw });
+        if (error) throw error;
+
+        // cek profil & peran
+        const { data: prof, error: pErr } = await sb().from('profiles').select('role, is_active').eq('id', data.user.id).single();
+        if (pErr || !prof) throw new Error('Profil tidak ditemukan. Pastikan schema database sudah dijalankan (lihat README.md).');
+        if (!prof.is_active) throw new Error('Akun Anda belum diaktifkan. Hubungi wali kelas.');
+        if (!prof.role) throw new Error('Akun belum memiliki peran. Hubungi wali kelas Anda.');
+
+        location.href = { teacher: 'dashboard-wali.html', student: 'dashboard-siswa.html', parent: 'dashboard-orangtua.html' }[prof.role];
+      } catch (err) {
+        errBox.textContent = sbError(err);
+        errBox.classList.add('show');
+        btn.disabled = false; btn.textContent = 'Masuk';
+      }
+    });
+  </script>
+</body>
+</html>

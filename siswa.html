@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Siswa — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Data Siswa'; window.PAGE_ROLES = ['teacher'];</script>
+  <div id="content"></div>
+
+  <!-- Modal tambah/edit siswa -->
+  <div class="modal-overlay" id="modalSiswa">
+    <div class="modal modal-lg">
+      <div class="modal-head"><h3 id="modalTitle">Tambah Siswa</h3><button class="btn-icon" onclick="closeModal('modalSiswa')">✕</button></div>
+      <div class="modal-body">
+        <form id="formSiswa" onsubmit="return false">
+          <input type="hidden" id="f_id">
+          <div class="form-row">
+            <div class="form-group"><label>NIS <span class="req">*</span></label><input type="text" id="f_nis" class="form-control" placeholder="Nomor Induk Siswa" required></div>
+            <div class="form-group"><label>NISN</label><input type="text" id="f_nisn" class="form-control" placeholder="Nomor Induk Siswa Nasional"></div>
+          </div>
+          <div class="form-group"><label>Nama Lengkap <span class="req">*</span></label><input type="text" id="f_name" class="form-control" placeholder="Nama sesuai akta" required></div>
+          <div class="form-row">
+            <div class="form-group"><label>Jenis Kelamin <span class="req">*</span></label>
+              <select id="f_gender" class="form-control"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></div>
+            <div class="form-group"><label>Agama</label>
+              <select id="f_religion" class="form-control">
+                <option value="">– Pilih –</option>
+                <option>Islam</option><option>Kristen</option><option>Katolik</option>
+                <option>Hindu</option><option>Buddha</option><option>Konghucu</option>
+              </select></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Tempat Lahir</label><input type="text" id="f_pob" class="form-control" placeholder="cth: Bandung"></div>
+            <div class="form-group"><label>Tanggal Lahir</label><input type="date" id="f_dob" class="form-control"></div>
+          </div>
+          <div class="form-group"><label>Alamat</label><textarea id="f_address" class="form-control" style="min-height:60px" placeholder="Alamat tempat tinggal siswa"></textarea></div>
+          <div class="form-row">
+            <div class="form-group"><label>No. Telepon Siswa</label><input type="tel" id="f_phone" class="form-control" placeholder="08xxxxxxxxxx"></div>
+            <div class="form-group"><label>Email Siswa</label><input type="email" id="f_email" class="form-control" placeholder="email@siswa.com"></div>
+          </div>
+          <h4 style="font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted-mauve);margin:14px 0 8px">👥 Data Orang Tua / Wali</h4>
+          <div class="form-row">
+            <div class="form-group"><label>Nama Ayah</label><input type="text" id="f_father" class="form-control" placeholder="Nama ayah"></div>
+            <div class="form-group"><label>Nama Ibu</label><input type="text" id="f_mother" class="form-control" placeholder="Nama ibu"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Nama Wali (jika ada)</label><input type="text" id="f_guardian" class="form-control" placeholder="Nama wali"></div>
+            <div class="form-group"><label>No. HP Orang Tua</label><input type="tel" id="f_parentPhone" class="form-control" placeholder="08xxxxxxxxxx"></div>
+          </div>
+          <div class="form-group"><label>Alamat Orang Tua</label><input type="text" id="f_parentAddress" class="form-control" placeholder="Alamat orang tua (jika beda dengan siswa)"></div>
+          <div class="form-row">
+            <div class="form-group"><label>Tahun Ajaran</label><input type="text" id="f_year" class="form-control" placeholder="cth: 2024/2025"></div>
+            <div class="form-group"><label>Status Siswa</label>
+              <select id="f_status" class="form-control">
+                <option value="aktif">Aktif</option>
+                <option value="pindah">Pindah</option>
+                <option value="lulus">Lulus</option>
+                <option value="keluar">Keluar</option>
+              </select></div>
+          </div>
+          <div class="form-group"><label>Foto Siswa</label><input type="file" id="f_photo" accept="image/*" class="form-control"></div>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalSiswa')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveSiswa">💾 Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal detail siswa -->
+  <div class="modal-overlay" id="modalDetail">
+    <div class="modal modal-lg">
+      <div class="modal-head"><h3>Detail Siswa</h3><button class="btn-icon" onclick="closeModal('modalDetail')">✕</button></div>
+      <div class="modal-body" id="detailBody"></div>
+    </div>
+  </div>
+
+  <!-- Modal akun siswa -->
+  <div class="modal-overlay" id="modalAkun">
+    <div class="modal">
+      <div class="modal-head"><h3 id="akunTitle">Buat Akun Siswa</h3><button class="btn-icon" onclick="closeModal('modalAkun')">✕</button></div>
+      <div class="modal-body">
+        <p style="font-size:13.5px;color:var(--muted-mauve);margin-bottom:14px" id="akunInfo"></p>
+        <form id="formAkun" onsubmit="return false">
+          <div class="form-group"><label>Email <span class="req">*</span></label><input type="email" id="ak_email" class="form-control" placeholder="email akun"></div>
+          <div class="form-row">
+            <div class="form-group"><label>Password <span class="req">*</span></label><input type="text" id="ak_pw" class="form-control" placeholder="Min. 6 karakter"></div>
+            <div class="form-group"><label>Ulangi</label><input type="text" id="ak_pw2" class="form-control" placeholder="Ulangi password"></div>
+          </div>
+          <p class="form-help">Catat password ini dan berikan kepada siswa/orang tua. Password bisa diganti sendiri setelah login pertama.</p>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalAkun')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveAkun">Buat Akun</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal hubungkan orang tua -->
+  <div class="modal-overlay" id="modalOrtu">
+    <div class="modal">
+      <div class="modal-head"><h3>Hubungkan Orang Tua</h3><button class="btn-icon" onclick="closeModal('modalOrtu')">✕</button></div>
+      <div class="modal-body">
+        <p style="font-size:13.5px;color:var(--muted-mauve);margin-bottom:14px">Pilih siswa lalu buat akun orang tua. Orang tua otomatis terhubung dan terverifikasi dengan anak tersebut.</p>
+        <div class="form-group"><label>Siswa <span class="req">*</span></label><select id="ortu_student" class="form-control"></select></div>
+        <div class="form-group"><label>Nama Orang Tua <span class="req">*</span></label><input type="text" id="ortu_name" class="form-control" placeholder="cth: Budi Santoso (Ayah Ananda)"></div>
+        <div class="form-group"><label>Email <span class="req">*</span></label><input type="email" id="ortu_email" class="form-control" placeholder="email orang tua"></div>
+        <div class="form-row">
+          <div class="form-group"><label>Password <span class="req">*</span></label><input type="text" id="ortu_pw" class="form-control" placeholder="Min. 6 karakter"></div>
+          <div class="form-group"><label>No. HP</label><input type="tel" id="ortu_phone" class="form-control" placeholder="08xxxxxxxxxx"></div>
+        </div>
+        <p class="form-help">Satu akun orang tua bisa dipakai untuk beberapa anak — hubungkan anak tambahan lewat tombol <b>Orang Tua</b> pada siswa lain dengan email yang sama.</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalOrtu')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveOrtu">Buat & Hubungkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal import CSV -->
+  <div class="modal-overlay" id="modalImport">
+    <div class="modal">
+      <div class="modal-head"><h3>Import dari CSV/Excel</h3><button class="btn-icon" onclick="closeModal('modalImport')">✕</button></div>
+      <div class="modal-body">
+        <p style="font-size:13.5px;color:var(--muted-mauve);margin-bottom:12px">Pilih file <b>.csv</b> (bisa disimpan dari Excel: File → Save As → CSV). Baris pertama harus judul kolom.</p>
+        <div class="card" style="background:var(--warm-cream);padding:14px;font-size:12.5px;margin-bottom:14px;overflow-x:auto">
+          <code>nis;nama;jenis_kelamin;tempat_lahir;tanggal_lahir;agama;alamat;nisn;no_hp;email;nama_ayah;nama_ibu;nama_wali;hp_orang_tua;alamat_orang_tua</code>
+        </div>
+        <div class="form-group"><label>File CSV</label><input type="file" id="csvFile" accept=".csv,text/csv" class="form-control"></div>
+        <div id="importLog" style="font-size:13px;margin-top:10px"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalImport')">Tutup</button>
+        <button class="btn btn-primary" id="btnImport">📥 Mulai Import</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher'], initSiswa);
+    let STUDENTS = [];
+
+    async function initSiswa() {
+      document.getElementById('content').innerHTML = `
+        <div class="page-head">
+          <h2>🎓 Data Siswa</h2>
+          <p>Kelola data lengkap siswa kelas Anda — tambah, edit, hapus, import, dan export.</p>
+        </div>
+        <div class="card">
+          <div class="filter-bar">
+            <div class="f-item" style="flex:2;min-width:200px"><label>Cari</label>
+              <input type="search" id="q" class="form-control" placeholder="Cari nama atau NIS..."></div>
+            <div class="f-item"><label>Jenis Kelamin</label>
+              <select id="fGender" class="form-control"><option value="">Semua</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></div>
+            <div class="f-item"><label>Status</label>
+              <select id="fStatus" class="form-control"><option value="">Semua</option><option value="aktif">Aktif</option><option value="pindah">Pindah</option><option value="lulus">Lulus</option><option value="keluar">Keluar</option></select></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
+            <button class="btn btn-primary btn-sm" onclick="openFormSiswa()">➕ Tambah Siswa</button>
+            <button class="btn btn-soft btn-sm" onclick="openModal('modalImport')">📥 Import CSV</button>
+            <button class="btn btn-soft btn-sm" onclick="exportSiswa()">📤 Export CSV</button>
+            <button class="btn btn-soft btn-sm" onclick="openModal('modalOrtu'); fillStudentSelects()">👨‍👩‍👧 Hubungkan Orang Tua</button>
+          </div>
+          <div id="tableWrap">${skeletonRows(4)}</div>
+        </div>`;
+
+      ['q', 'fGender', 'fStatus'].forEach(id => document.getElementById(id).addEventListener('input', renderTable));
+      await loadStudents();
+    }
+
+    async function loadStudents() {
+      const client = sb();
+      const { data, error } = await client.from('students')
+        .select('*, parent_student_relationships(parent_profile_id, profiles(full_name, email))')
+        .eq('class_id', window.WK.classId).order('full_name');
+      if (error) { toastError(sbError(error)); return; }
+      STUDENTS = data || [];
+      renderTable();
+    }
+
+    function renderTable() {
+      const q = (document.getElementById('q').value || '').toLowerCase();
+      const g = document.getElementById('fGender').value;
+      const s = document.getElementById('fStatus').value;
+      const rows = STUDENTS.filter(st =>
+        (!q || (st.full_name || '').toLowerCase().includes(q) || (st.nis || '').includes(q)) &&
+        (!g || st.gender === g) && (!s || st.status === s));
+
+      if (!rows.length) {
+        document.getElementById('tableWrap').innerHTML =
+          emptyHTML('🎓', 'Belum Ada Data Siswa', 'Tambahkan siswa pertama Anda, atau import dari file CSV.',
+            `<button class="btn btn-primary" onclick="openFormSiswa()">➕ Tambah Siswa</button>`);
+        return;
+      }
+
+      document.getElementById('tableWrap').innerHTML = `
+        <div style="font-size:12.5px;color:var(--muted-mauve);margin-bottom:8px">Menampilkan <b>${rows.length}</b> dari ${STUDENTS.length} siswa</div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Siswa</th><th>NIS/NISN</th><th>L/P</th><th>Orang Tua Terhubung</th><th>Status</th><th style="text-align:right">Aksi</th></tr></thead>
+          <tbody>
+            ${rows.map(st => `<tr>
+              <td><div style="display:flex;align-items:center;gap:10px">
+                <span class="avatar sm">${st.photo_url ? `<img src="${esc(st.photo_url)}">` : esc(initials(st.full_name))}</span>
+                <b>${esc(st.full_name)}</b></div></td>
+              <td>${esc(st.nis || '-')}<br><small style="color:var(--muted-mauve)">${esc(st.nisn || '')}</small></td>
+              <td>${st.gender === 'L' ? '👦' : '👧'}</td>
+              <td>${(st.parent_student_relationships || []).length ?
+                st.parent_student_relationships.map(r => `<span class="badge badge-pink">${esc(r.profiles ? r.profiles.full_name : 'OT')}</span>`).join(' ') :
+                '<span style="color:var(--muted-mauve);font-size:12px">belum</span>'}</td>
+              <td><span class="badge ${st.status === 'aktif' ? 'badge-green' : 'badge-gray'}">${esc(st.status)}</span></td>
+              <td style="text-align:right;white-space:nowrap">
+                <button class="btn-icon" title="Detail" onclick="showDetail('${st.id}')">👁️</button>
+                ${st.user_id ? '<span class="badge badge-green" title="Sudah punya akun">🔑</span>' : `<button class="btn-icon" title="Buat akun login siswa" onclick="openAkun('${st.id}')">🔑</button>`}
+                <button class="btn-icon" title="Edit" onclick="openFormSiswa('${st.id}')">✏️</button>
+                <button class="btn-icon danger" title="Hapus" onclick="hapusSiswa('${st.id}')">🗑️</button>
+              </td></tr>`).join('')}
+          </tbody>
+        </table></div>`;
+    }
+
+    /* ---------- Form tambah/edit ---------- */
+    function openFormSiswa(id) {
+      const st = id ? STUDENTS.find(s => s.id === id) : null;
+      document.getElementById('modalTitle').textContent = st ? 'Edit Siswa' : 'Tambah Siswa';
+      document.getElementById('f_id').value = st ? st.id : '';
+      document.getElementById('f_nis').value = st ? st.nis || '' : '';
+      document.getElementById('f_nisn').value = st ? st.nisn || '' : '';
+      document.getElementById('f_name').value = st ? st.full_name || '' : '';
+      document.getElementById('f_gender').value = st ? st.gender || 'L' : 'L';
+      document.getElementById('f_religion').value = st ? st.religion || '' : '';
+      document.getElementById('f_pob').value = st ? st.place_of_birth || '' : '';
+      document.getElementById('f_dob').value = st ? st.date_of_birth || '' : '';
+      document.getElementById('f_address').value = st ? st.address || '' : '';
+      document.getElementById('f_phone').value = st ? st.phone || '' : '';
+      document.getElementById('f_email').value = st ? st.email || '' : '';
+      document.getElementById('f_father').value = st ? st.father_name || '' : '';
+      document.getElementById('f_mother').value = st ? st.mother_name || '' : '';
+      document.getElementById('f_guardian').value = st ? st.guardian_name || '' : '';
+      document.getElementById('f_parentPhone').value = st ? st.parent_phone || '' : '';
+      document.getElementById('f_parentAddress').value = st ? st.parent_address || '' : '';
+      document.getElementById('f_year').value = st && st.academic_year ? st.academic_year : (window.WK.className ? '' : '');
+      document.getElementById('f_status').value = st ? st.status || 'aktif' : 'aktif';
+      document.getElementById('f_photo').value = '';
+      openModal('modalSiswa');
+    }
+
+    document.getElementById('btnSaveSiswa').addEventListener('click', saveSiswa);
+
+    async function saveSiswa() {
+      const id = document.getElementById('f_id').value;
+      const payload = {
+        class_id: window.WK.classId,
+        nis: document.getElementById('f_nis').value.trim(),
+        nisn: document.getElementById('f_nisn').value.trim() || null,
+        full_name: document.getElementById('f_name').value.trim(),
+        gender: document.getElementById('f_gender').value,
+        religion: document.getElementById('f_religion').value || null,
+        place_of_birth: document.getElementById('f_pob').value.trim() || null,
+        date_of_birth: document.getElementById('f_dob').value || null,
+        address: document.getElementById('f_address').value.trim() || null,
+        phone: document.getElementById('f_phone').value.trim() || null,
+        email: document.getElementById('f_email').value.trim() || null,
+        father_name: document.getElementById('f_father').value.trim() || null,
+        mother_name: document.getElementById('f_mother').value.trim() || null,
+        guardian_name: document.getElementById('f_guardian').value.trim() || null,
+        parent_phone: document.getElementById('f_parentPhone').value.trim() || null,
+        parent_address: document.getElementById('f_parentAddress').value.trim() || null,
+        academic_year: document.getElementById('f_year').value.trim() || null,
+        status: document.getElementById('f_status').value
+      };
+      if (!payload.nis || !payload.full_name) { toastError('NIS dan Nama Lengkap wajib diisi.'); return; }
+
+      const btn = document.getElementById('btnSaveSiswa');
+      btn.disabled = true;
+      try {
+        const client = sb();
+        // upload foto jika dipilih
+        const photo = document.getElementById('f_photo').files[0];
+        if (photo) {
+          toastInfo('Mengunggah foto...');
+          payload.photo_url = await uploadFile('student-photos', window.WK.classId, photo);
+        }
+        if (id) {
+          const { error } = await client.from('students').update(payload).eq('id', id);
+          if (error) throw error;
+          toast('Data siswa berhasil diperbarui.');
+        } else {
+          const { error } = await client.from('students').insert(payload);
+          if (error) throw error;
+          toast('Siswa baru berhasil ditambahkan.');
+        }
+        closeModal('modalSiswa');
+        await logAct(id ? 'update' : 'create', `Mengubah data siswa ${payload.full_name}`.replace('Mengubah', id ? 'Memperbarui' : 'Menambahkan'));
+        loadStudents();
+      } catch (e) {
+        toastError(sbError(e));
+      }
+      btn.disabled = false;
+    }
+
+    async function logAct(type, desc) {
+      try { await sb().from('activities').insert({ class_id: window.WK.classId, activity_type: type, description: desc }); } catch (e) {}
+    }
+
+    function hapusSiswa(id) {
+      const st = STUDENTS.find(s => s.id === id);
+      if (!st) return;
+      confirmDelete(`siswa ${st.full_name} (beserta relasi orang tua, absensi, dan nilainya)`, async () => {
+        const { error } = await sb().from('students').delete().eq('id', id);
+        if (error) throw error;
+        toast('Siswa dihapus.');
+        await logAct('delete', `Menghapus siswa ${st.full_name}`);
+        loadStudents();
+      });
+    }
+
+    /* ---------- Detail ---------- */
+    async function showDetail(id) {
+      const st = STUDENTS.find(s => s.id === id);
+      if (!st) return;
+      const client = sb();
+      const [attR, grR, noteR] = await Promise.all([
+        client.from('attendance_records').select('status').eq('student_id', id),
+        client.from('grades').select('score, grade_components(name)').eq('student_id', id),
+        client.from('student_notes').select('category, note, created_at, visibility').eq('student_id', id).order('created_at', { ascending: false }).limit(5)
+      ]);
+      const stats = { H: 0, S: 0, I: 0, A: 0, T: 0, D: 0 };
+      (attR.data || []).forEach(r => { if (stats[r.status] !== undefined) stats[r.status]++; });
+      const tot = stats.H + stats.S + stats.I + stats.A + stats.T + stats.D;
+      const pct = tot ? Math.round((stats.H + stats.D) / tot * 100) : 0;
+
+      const F = (l, v) => v ? `<div style="padding:7px 0;border-bottom:1px solid #F8EDF1;font-size:13.5px"><b style="color:var(--muted-mauve);font-size:12px;display:block">${l}</b>${esc(v)}</div>` : '';
+      document.getElementById('detailBody').innerHTML = `
+        <div style="display:flex;gap:16px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
+          <span class="avatar lg">${st.photo_url ? `<img src="${esc(st.photo_url)}">` : esc(initials(st.full_name))}</span>
+          <div><h3 style="font-size:19px">${esc(st.full_name)}</h3>
+          <span class="badge ${st.status === 'aktif' ? 'badge-green' : 'badge-gray'}">${esc(st.status)}</span>
+          ${st.user_id ? ' <span class="badge badge-blue">Punya akun login</span>' : ''}</div>
+          <div style="margin-left:auto;text-align:center;background:var(--light-pink);border-radius:14px;padding:10px 18px">
+            <div style="font-size:22px;font-weight:800;color:var(--deep-rose)">${pct}%</div>
+            <div style="font-size:11px;color:var(--muted-mauve);font-weight:700">Kehadiran</div></div>
+        </div>
+        <div class="grid-2-even" style="align-items:start">
+          <div>
+            ${F('NIS / NISN', st.nis + (st.nisn ? ' / ' + st.nisn : ''))}
+            ${F('Jenis Kelamin', st.gender === 'L' ? 'Laki-laki' : 'Perempuan')}
+            ${F('Tempat, Tgl Lahir', (st.place_of_birth || '') + (st.date_of_birth ? ', ' + fmtDate(st.date_of_birth) : ''))}
+            ${F('Agama', st.religion)}
+            ${F('Alamat', st.address)}
+            ${F('No. HP / Email', (st.phone || '') + (st.email ? ' · ' + st.email : ''))}
+          </div>
+          <div>
+            ${F('Ayah', st.father_name)}
+            ${F('Ibu', st.mother_name)}
+            ${F('Wali', st.guardian_name)}
+            ${F('HP Orang Tua', st.parent_phone)}
+            ${F('Alamat Orang Tua', st.parent_address)}
+            ${F('Tahun Ajaran', st.academic_year)}
+            ${F('Orang Tua Terhubung', (st.parent_student_relationships || []).map(r => r.profiles ? r.profiles.full_name + ' (' + r.profiles.email + ')' : '').join(', '))}
+          </div>
+        </div>
+        <h4 style="margin:18px 0 8px;font-size:14px">Rekap Ringkas</h4>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <span class="badge badge-green">Hadir ${stats.H}</span>
+          <span class="badge badge-orange">Sakit ${stats.S}</span>
+          <span class="badge badge-blue">Izin ${stats.I}</span>
+          <span class="badge badge-red">Alpa ${stats.A}</span>
+          <span class="badge badge-pink">Terlambat ${stats.T}</span>
+          <span class="badge badge-gray">Nilai tercatat ${(grR.data || []).length}</span>
+        </div>
+        <h4 style="margin:18px 0 8px;font-size:14px">Catatan Terbaru</h4>
+        ${(noteR.data || []).map(n => `<div class="list-item"><div class="li-ico">✍️</div><div class="li-body">
+          <div class="li-title">${esc(catLabel(n.category))} <span class="badge badge-gray" style="font-size:10px">${visLabel(n.visibility)}</span></div>
+          <div class="li-desc">${esc((n.note || '').slice(0, 130))}</div></div></div>`).join('') || '<p style="color:var(--muted-mauve);font-size:13px;font-style:italic">Belum ada catatan.</p>'}`;
+      openModal('modalDetail');
+    }
+
+    function catLabel(c) {
+      return { akademik: 'Akademik', sikap: 'Sikap', disiplin: 'Kedisiplinan', partisipasi: 'Partisipasi', sosial: 'Hub. Sosial', prestasi: 'Prestasi', pelanggaran: 'Pelanggaran', pembinaan: 'Pembinaan', khusus: 'Khusus' }[c] || c;
+    }
+    function visLabel(v) {
+      return { private: 'Pribadi', student: 'Untuk Siswa', parent: 'Untuk Ortu', both: 'Siswa & Ortu' }[v] || v;
+    }
+
+    /* ---------- Export ---------- */
+    function exportSiswa() {
+      const rows = [['NIS', 'NISN', 'Nama', 'JK', 'Tempat Lahir', 'Tgl Lahir', 'Agama', 'Alamat', 'HP', 'Email', 'Ayah', 'Ibu', 'Wali', 'HP Ortu', 'Alamat Ortu', 'TA', 'Status']];
+      STUDENTS.forEach(s => rows.push([s.nis, s.nisn, s.full_name, s.gender, s.place_of_birth, s.date_of_birth, s.religion, s.address, s.phone, s.email, s.father_name, s.mother_name, s.guardian_name, s.parent_phone, s.parent_address, s.academic_year, s.status]));
+      exportCSV('data-siswa-walkelas.csv', rows);
+    }
+
+    /* ---------- Buat akun login siswa ---------- */
+    let AKUN_TARGET = null;
+    function openAkun(id) {
+      const st = STUDENTS.find(s => s.id === id);
+      if (!st) return;
+      AKUN_TARGET = st;
+      document.getElementById('akunTitle').textContent = 'Buat Akun Login — ' + st.full_name;
+      document.getElementById('akunInfo').textContent = `Siswa "${st.full_name}" belum punya akun login. Buatkan akun agar siswa bisa masuk dan melihat data pribadinya.`;
+      document.getElementById('ak_email').value = st.email || '';
+      document.getElementById('ak_pw').value = '';
+      document.getElementById('ak_pw2').value = '';
+      openModal('modalAkun');
+    }
+
+    document.getElementById('btnSaveAkun').addEventListener('click', async () => {
+      const st = AKUN_TARGET;
+      if (!st) return;
+      const email = document.getElementById('ak_email').value.trim();
+      const pw = document.getElementById('ak_pw').value;
+      const pw2 = document.getElementById('ak_pw2').value;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toastError('Email tidak valid.'); return; }
+      if (pw.length < 6) { toastError('Password minimal 6 karakter.'); return; }
+      if (pw !== pw2) { toastError('Kedua password tidak sama.'); return; }
+      const btn = document.getElementById('btnSaveAkun');
+      btn.disabled = true;
+      try {
+        const res = await sb().rpc('teacher_create_student_user', {
+          p_student_id: st.id, p_email: email, p_password: pw
+        });
+        if (res && res.error) throw new Error(res.error);
+        toast('Akun siswa berhasil dibuat & terhubung.');
+        closeModal('modalAkun');
+        loadStudents();
+      } catch (e) {
+        toastError(sbError(e));
+      }
+      btn.disabled = false;
+    });
+
+    /* ---------- Hubungkan orang tua ---------- */
+    function fillStudentSelects() {
+      const sel = document.getElementById('ortu_student');
+      sel.innerHTML = STUDENTS.filter(s => !s.status || s.status === 'aktif')
+        .map(s => `<option value="${s.id}">${esc(s.full_name)}</option>`).join('');
+    }
+
+    document.getElementById('btnSaveOrtu').addEventListener('click', async () => {
+      const studentId = document.getElementById('ortu_student').value;
+      const name = document.getElementById('ortu_name').value.trim();
+      const email = document.getElementById('ortu_email').value.trim();
+      const pw = document.getElementById('ortu_pw').value;
+      const phone = document.getElementById('ortu_phone').value.trim();
+      if (!studentId) { toastError('Pilih siswa yang ingin dihubungkan.'); return; }
+      if (!name) { toastError('Nama orang tua wajib diisi.'); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toastError('Email tidak valid.'); return; }
+      if (pw.length < 6) { toastError('Password minimal 6 karakter.'); return; }
+      const btn = document.getElementById('btnSaveOrtu');
+      btn.disabled = true;
+      try {
+        const res = await sb().rpc('teacher_connect_parent', {
+          p_student_id: studentId, p_parent_name: name,
+          p_parent_email: email, p_parent_password: pw, p_parent_phone: phone || null
+        });
+        if (res && res.error) throw new Error(res.error);
+        toast(`Akun orang tua "${name}" berhasil dibuat & terverifikasi dengan anak.`);
+        closeModal('modalOrtu');
+        loadStudents();
+      } catch (e) {
+        toastError(sbError(e));
+      }
+      btn.disabled = false;
+    });
+
+    /* ---------- Import CSV ---------- */
+    document.getElementById('btnImport').addEventListener('click', () => {
+      const f = document.getElementById('csvFile').files[0];
+      const log = document.getElementById('importLog');
+      if (!f) { toastError('Pilih file CSV dulu.'); return; }
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        const lines = e.target.result.split(/\r?\n/).filter(l => l.trim());
+        if (lines.length < 2) { log.innerHTML = '<span style="color:var(--danger)">File kosong atau tidak punya baris data.</span>'; return; }
+        const header = parseCSVLine(lines[0]).map(h => h.toLowerCase().trim());
+        const idx = n => header.indexOf(n);
+        let ok = 0, fail = 0, skip = 0;
+        log.innerHTML = `<span style="color:var(--muted-mauve)">Memproses ${lines.length - 1} baris...</span>`;
+        for (let i = 1; i < lines.length; i++) {
+          const cols = parseCSVLine(lines[i]);
+          const nis = (cols[idx('nis')] || '').trim();
+          const name = (cols[idx('nama')] || cols[idx('nama_lengkap')] || '').trim();
+          if (!nis || !name) { skip++; continue; }
+          if (STUDENTS.some(s => s.nis === nis)) { skip++; continue; }
+          const row = {
+            class_id: window.WK.classId, nis, full_name: name,
+            gender: (cols[idx('jenis_kelamin')] || 'L').trim().toUpperCase().startsWith('P') ? 'P' : 'L',
+            place_of_birth: cols[idx('tempat_lahir')] || null,
+            date_of_birth: normDate(cols[idx('tanggal_lahir')]),
+            religion: cols[idx('agama')] || null,
+            address: cols[idx('alamat')] || null,
+            nisn: cols[idx('nisn')] || null,
+            phone: cols[idx('no_hp')] || null,
+            email: cols[idx('email')] || null,
+            father_name: cols[idx('nama_ayah')] || null,
+            mother_name: cols[idx('nama_ibu')] || null,
+            guardian_name: cols[idx('nama_wali')] || null,
+            parent_phone: cols[idx('hp_orang_tua')] || null,
+            parent_address: cols[idx('alamat_orang_tua')] || null,
+            status: 'aktif'
+          };
+          const { error } = await sb().from('students').insert(row);
+          if (error) { fail++; log.innerHTML = `<span style="color:var(--danger)">Baris ${i + 1} gagal: ${esc(error.message)}</span>`; }
+          else ok++;
+        }
+        log.innerHTML = `<span style="color:var(--success)">✅ ${ok} siswa diimport</span>` +
+          (skip ? `, <span style="color:var(--warning)">${skip} dilewati (NIS kosong/sudah ada)</span>` : '') +
+          (fail ? `, <span style="color:var(--danger)">${fail} gagal</span>` : '');
+        await loadStudents();
+      };
+      reader.readAsText(f);
+    });
+
+    function parseCSVLine(line) {
+      const out = []; let cur = '', inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (c === '"') { if (inQ && line[i + 1] === '"') { cur += '"'; i++; } else inQ = !inQ; }
+        else if ((c === ';' || c === ',') && !inQ) { out.push(cur); cur = ''; }
+        else cur += c;
+      }
+      out.push(cur);
+      return out.map(x => x.trim());
+    }
+    function normDate(v) {
+      if (!v) return null;
+      const m = v.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (m) return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+      const iso = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return iso ? iso[0] : null;
+    }
+  </script>
+</body>
+</html>

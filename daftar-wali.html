@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aktivasi Wali Kelas — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body class="auth-page">
+
+  <nav class="auth-nav">
+    <a href="index.html" class="brand"><span class="logo">🌸</span> WALKELAS</a>
+  </nav>
+
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <div class="auth-logo"><span class="logo" style="width:58px;height:58px;border-radius:17px;font-size:26px">👩‍🏫</span></div>
+      <h1>Aktivasi Wali Kelas</h1>
+      <p class="auth-sub">Halaman ini khusus untuk membuat akun <b>wali kelas</b> pertama. Siswa dan orang tua tidak mendaftar sendiri — akun mereka dibuat oleh wali kelas.</p>
+
+      <div class="auth-error" id="errBox"></div>
+      <div class="auth-success" id="okBox"></div>
+
+      <form id="regForm" novalidate>
+        <div class="form-group">
+          <label for="inviteCode">Kode Undangan Admin</label>
+          <div class="input-ico">
+            <span class="ico">🎟️</span>
+            <input type="text" id="inviteCode" class="form-control" placeholder="Kode dari pengaturan admin" required>
+          </div>
+          <p class="form-help">Kode default saat pertama kali menjalankan schema: <b>WALKELAS-SETUP-2024</b>. Ganti kode ini di tabel <code>app_settings</code> setelah akun dibuat.</p>
+        </div>
+        <div class="form-group">
+          <label for="fullName">Nama Lengkap Guru</label>
+          <div class="input-ico">
+            <span class="ico">👤</span>
+            <input type="text" id="fullName" class="form-control" placeholder="cth: Ibu Siti Rahma, S.Pd." required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="email">Email</label>
+          <div class="input-ico">
+            <span class="ico">📧</span>
+            <input type="email" id="email" class="form-control" placeholder="nama@email.com" autocomplete="email" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="password">Password</label>
+            <div class="input-ico">
+              <span class="ico">🔒</span>
+              <input type="password" id="password" class="form-control" placeholder="Minimal 6 karakter" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="phone">No. HP (opsional)</label>
+            <div class="input-ico">
+              <span class="ico">📱</span>
+              <input type="tel" id="phone" class="form-control" placeholder="08xxxxxxxxxx">
+            </div>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btnReg">Buat Akun Wali Kelas</button>
+      </form>
+
+      <p class="auth-alt">Sudah punya akun? <a href="login.html">Masuk di sini</a></p>
+    </div>
+  </div>
+
+  <footer class="auth-footer">WALKELAS — Wali Kelas Digital</footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script>
+    const errBox = document.getElementById('errBox');
+    const okBox = document.getElementById('okBox');
+    function showErr(m) { okBox.classList.remove('show'); errBox.textContent = m; errBox.classList.add('show'); }
+    function showOk(m) { errBox.classList.remove('show'); okBox.textContent = m; okBox.classList.add('show'); }
+
+    if (!sbConfigured()) {
+      showErr('Supabase belum dikonfigurasi. Buka supabase/config.js dan isi URL + anon key Anda (lihat README.md).');
+    }
+
+    document.getElementById('regForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = document.getElementById('inviteCode').value.trim();
+      const fullName = document.getElementById('fullName').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const pw = document.getElementById('password').value;
+      const phone = document.getElementById('phone').value.trim();
+
+      if (!fullName || fullName.length < 3) { showErr('Nama lengkap wajib diisi.'); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showErr('Format email tidak valid.'); return; }
+      if (pw.length < 6) { showErr('Password minimal 6 karakter.'); return; }
+
+      const btn = document.getElementById('btnReg');
+      btn.disabled = true; btn.textContent = 'Membuat akun...';
+
+      try {
+        const client = sb();
+
+        // 1. Validasi kode undangan lewat RPC (aman: kode tidak pernah diekspos ke frontend sebagai data tabel)
+        const { data: valid, error: vErr } = await client.rpc('validate_setup_invite_code', { input_code: code });
+        if (vErr) throw new Error('Fungsi validate_setup_invite_code tidak ditemukan. Jalankan dulu supabase/schema.sql.');
+        if (!valid) throw new Error('Kode undangan salah. Minta kode kepada admin/pengelola.');
+
+        // 2. Buat akun auth. Jika di Supabase Auth email confirmation aktif, user harus verifikasi email dulu.
+        const { data: authData, error: authErr } = await client.auth.signUp({ email, password: pw });
+        if (authErr) throw authErr;
+        if (!authData.session && authData.user && !authData.user.email_confirmed_at) {
+          showOk('Akun dibuat! Silakan buka email Anda dan klik tautan verifikasi, lalu masuk melalui halaman login.');
+          btn.disabled = false; btn.textContent = 'Buat Akun Wali Kelas';
+          return;
+        }
+
+        // 3. Buat profil wali kelas
+        const { error: pErr } = await client.from('profiles').insert({
+          id: authData.user.id, email, full_name: fullName, role: 'teacher',
+          phone: phone || null, is_active: true
+        });
+        if (pErr) throw new Error('Gagal membuat profil: ' + pErr.message);
+
+        showOk('Akun wali kelas berhasil dibuat! Mengalihkan ke halaman masuk...');
+        setTimeout(() => location.href = 'login.html', 1800);
+      } catch (err) {
+        showErr(sbError(err));
+        btn.disabled = false; btn.textContent = 'Buat Akun Wali Kelas';
+      }
+    });
+  </script>
+</body>
+</html>

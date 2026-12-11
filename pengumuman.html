@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pengumuman — WALKELAS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <script>window.PAGE_TITLE = 'Pengumuman'; window.PAGE_ROLES = ['teacher', 'student', 'parent'];</script>
+  <div id="content"></div>
+
+  <!-- Modal pengumuman -->
+  <div class="modal-overlay" id="modalAnn">
+    <div class="modal">
+      <div class="modal-head"><h3 id="annTitle">Buat Pengumuman</h3><button class="btn-icon" onclick="closeModal('modalAnn')">✕</button></div>
+      <div class="modal-body">
+        <form id="formAnn" onsubmit="return false">
+          <input type="hidden" id="a_id">
+          <div class="form-group"><label>Judul <span class="req">*</span></label>
+            <input type="text" id="a_title" class="form-control" placeholder="cth: Libur Idul Adha" required></div>
+          <div class="form-group"><label>Isi Pengumuman <span class="req">*</span></label>
+            <textarea id="a_body" class="form-control" rows="6" placeholder="Tulis isi pengumuman..." required></textarea></div>
+          <div class="form-group">
+            <label class="checkbox-inline"><input type="checkbox" id="a_pin"> 📌 Sematkan di atas (informasi penting)</label>
+          </div>
+          <div class="form-group"><label>Lampiran Dokumen (opsional)</label>
+            <input type="file" id="a_file" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png">
+            <p class="form-help">PDF, Word, Excel, atau gambar. Tersimpan di Supabase Storage bucket <code>class-documents</code>.</p>
+          </div>
+        </form>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modalAnn')">Batal</button>
+        <button class="btn btn-primary" id="btnSaveAnn">💾 Publikasikan</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="assets/js/lib.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script>
+    requireRole(['teacher', 'student', 'parent'], () => {
+      const role = window.WK.profile.role;
+      if (role === 'teacher') initTeacher();
+      else initViewer();
+    });
+
+    function classIdForViewer() {
+      const role = window.WK.profile.role;
+      if (role === 'teacher') return window.WK.classId;
+      if (role === 'student') return window.WK.classId;
+      let cid = null;
+      try { const kid = window.WK.children.find(c => String(c.id) === String(sessionStorage.getItem('wk_child'))); cid = kid ? kid.class_id : null; } catch (e) {}
+      if (!cid && window.WK.children.length) cid = window.WK.children[0].class_id;
+      return cid;
+    }
+
+    /* ================= WALI KELAS ================= */
+    async function initTeacher() {
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>📢 Pengumuman Kelas</h2>
+        <p>Sampaikan informasi penting kepada seluruh siswa dan orang tua kelas Anda.</p></div>
+        <div class="card">
+          <button class="btn btn-primary" onclick="openAnn()">➕ Buat Pengumuman</button>
+          <div id="annList" style="margin-top:16px">${skeletonRows(3)}</div>
+        </div>`;
+      loadAnns();
+    }
+
+    async function loadAnns() {
+      const { data, error } = await sb().from('announcements')
+        .select('*').eq('class_id', window.WK.classId)
+        .order('is_pinned', { ascending: false }).order('created_at', { ascending: false });
+      if (error) { toastError(sbError(error)); return; }
+      const list = data || [];
+      document.getElementById('annList').innerHTML = list.length ? list.map(a => `
+        <div class="card card-hover" style="margin-bottom:14px;padding:18px;${a.is_pinned ? 'border-left:4px solid var(--deep-rose)' : ''}">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+            <div style="flex:1;min-width:180px">
+              <b style="font-size:15.5px">${a.is_pinned ? '📌 ' : ''}${esc(a.title)}</b>
+              <p style="font-size:13.5px;color:var(--dark-plum);margin-top:7px;white-space:pre-wrap">${esc(a.body)}</p>
+              ${a.attachment_url ? `<a class="badge badge-blue" style="margin-top:8px" href="${esc(a.attachment_url)}" target="_blank" rel="noopener">📎 Lihat Lampiran</a>` : ''}
+              <div style="font-size:11.5px;color:var(--rose-pink);font-weight:700;margin-top:8px">${fmtDateTime(a.created_at)}</div>
+            </div>
+            <div style="white-space:nowrap">
+              <button class="btn-icon" title="Edit" onclick="openAnn('${a.id}')">✏️</button>
+              <button class="btn-icon danger" title="Hapus" onclick="hapusAnn('${a.id}')">🗑️</button>
+            </div>
+          </div>
+        </div>`).join('')
+        : emptyHTML('📢', 'Belum Ada Pengumuman', 'Buat pengumuman pertama untuk kelas Anda.',
+          `<button class="btn btn-primary" onclick="openAnn()">➕ Buat Pengumuman</button>`);
+      window._anns = list;
+    }
+
+    function openAnn(id) {
+      const a = id ? (window._anns || []).find(x => x.id === id) : null;
+      document.getElementById('annTitle').textContent = a ? 'Edit Pengumuman' : 'Buat Pengumuman';
+      document.getElementById('a_id').value = a ? a.id : '';
+      document.getElementById('a_title').value = a ? a.title : '';
+      document.getElementById('a_body').value = a ? a.body : '';
+      document.getElementById('a_pin').checked = a ? !!a.is_pinned : false;
+      document.getElementById('a_file').value = '';
+      openModal('modalAnn');
+    }
+
+    document.getElementById('btnSaveAnn').addEventListener('click', async () => {
+      const id = document.getElementById('a_id').value;
+      const payload = {
+        class_id: window.WK.classId,
+        title: document.getElementById('a_title').value.trim(),
+        body: document.getElementById('a_body').value.trim(),
+        is_pinned: document.getElementById('a_pin').checked,
+        author_id: window.WK.userId
+      };
+      if (!payload.title || !payload.body) { toastError('Judul dan isi pengumuman wajib diisi.'); return; }
+      const btn = document.getElementById('btnSaveAnn');
+      btn.disabled = true;
+      try {
+        const file = document.getElementById('a_file').files[0];
+        if (file) {
+          toastInfo('Mengunggah lampiran...');
+          payload.attachment_url = await uploadFile('class-documents', window.WK.classId, file);
+        }
+        if (id) {
+          const { error } = await sb().from('announcements').update(payload).eq('id', id);
+          if (error) throw error;
+          toast('Pengumuman diperbarui.');
+        } else {
+          const { error } = await sb().from('announcements').insert(payload);
+          if (error) throw error;
+          toast('Pengumuman dipublikasikan.');
+          // Notifikasi ke semua siswa + ortu kelas
+          try {
+            const { data: users } = await sb().from('students')
+              .select('user_id, parent_student_relationships(parent_profile_id)')
+              .eq('class_id', window.WK.classId);
+            const ids = new Set();
+            (users || []).forEach(u => {
+              if (u.user_id) ids.add(u.user_id);
+              (u.parent_student_relationships || []).forEach(r => r.parent_profile_id && ids.add(r.parent_profile_id));
+            });
+            await notify([...ids], 'Pengumuman Baru', payload.title, 'announcement');
+          } catch (e) {}
+        }
+        closeModal('modalAnn');
+        loadAnns();
+      } catch (e) { toastError(sbError(e)); }
+      btn.disabled = false;
+    });
+
+    function hapusAnn(id) {
+      const a = (window._anns || []).find(x => x.id === id);
+      confirmDelete(`pengumuman "${a ? a.title : ''}"`, async () => {
+        const { error } = await sb().from('announcements').delete().eq('id', id);
+        if (error) throw error;
+        toast('Pengumuman dihapus.');
+        loadAnns();
+      });
+    }
+
+    /* ================= SISWA / ORANG TUA ================= */
+    async function initViewer() {
+      document.getElementById('content').innerHTML = `
+        <div class="page-head"><h2>📢 Pengumuman Kelas</h2>
+        <p>Informasi resmi dari wali kelas. Pengumuman penting ditandai 📌.</p></div>
+        <div id="annList">${skeletonRows(3)}</div>`;
+      const cid = classIdForViewer();
+      if (!cid) { document.getElementById('annList').innerHTML = emptyHTML('🔗', 'Kelas Tidak Ditemukan', 'Akun Anda belum terhubung dengan kelas.'); return; }
+      const { data } = await sb().from('announcements')
+        .select('title, body, attachment_url, is_pinned, created_at, profiles(full_name)')
+        .eq('class_id', cid)
+        .order('is_pinned', { ascending: false }).order('created_at', { ascending: false });
+      const list = data || [];
+      document.getElementById('annList').innerHTML = list.length ? list.map(a => `
+        <div class="card card-hover" style="margin-bottom:14px;padding:18px;${a.is_pinned ? 'border-left:4px solid var(--deep-rose)' : ''}">
+          <b style="font-size:15.5px">${a.is_pinned ? '📌 ' : ''}${esc(a.title)}</b>
+          <p style="font-size:13.5px;color:var(--dark-plum);margin-top:7px;white-space:pre-wrap">${esc(a.body)}</p>
+          ${a.attachment_url ? `<a class="badge badge-blue" style="margin-top:8px" href="${esc(a.attachment_url)}" target="_blank" rel="noopener">📎 Lihat Lampiran</a>` : ''}
+          <div style="font-size:11.5px;color:var(--rose-pink);font-weight:700;margin-top:8px">
+            ${a.profiles ? 'oleh ' + esc(a.profiles.full_name) + ' · ' : ''}${fmtDateTime(a.created_at)}</div>
+        </div>`).join('')
+        : emptyHTML('📢', 'Belum Ada Pengumuman', 'Belum ada pengumuman dari wali kelas.');
+    }
+  </script>
+</body>
+</html>
